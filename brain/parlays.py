@@ -124,8 +124,8 @@ def candidates_from_picks(picks: list[dict], game_status: dict[str, str]) -> lis
         pm = p.get("prob_market")
         if pm is not None and abs(p["prob"] - pm) > 0.12:
             continue            # el cerebro discrepa mucho del mercado: no se arriesga en un parlay
-        if p.get("market") == "ot":
-            continue
+        if p.get("market") == "ot" or p.get("solo_opinion"):
+            continue            # hándicap parejo (<60%): un volado en 2023-26, no entra en parlays
         dec = p.get("dec")
         if not dec and p.get("kind") == "ou":
             dec = 1 + 100 / 110

@@ -15,6 +15,10 @@ from . import db
 from .config import MODELS
 
 _cache: dict = {}
+# Élite = Cinna y el selector ven ≥3% de valor del mismo lado (Súper: ≥5%). Además, desde 2026-12 el mercado debe
+# darle a ese lado al menos 45%: cuando la casa lo pone como claro perdedor, las "Élite" acertaron ~40%
+# (781 picks 2023-26, deja-una-fuera + en vivo) → scripts/calibrar_elite.py
+ELITE_EV, SUPER_EV, MIN_MKT_SIDE = 0.03, 0.05, 0.45
 GROUPS = ["pass", "passtd", "int", "qbrush", "rush", "rec", "td"]
 STAT_GROUP = {"pass_yds": "pass", "pass_att": "pass", "pass_cmp": "pass", "pass_tds": "passtd", "pass_ints": "int",
               "pass_rush_yds": "pass", "qb_rush_yds": "qbrush", "qb_rush_att": "qbrush", "rush_yds": "rush",
@@ -40,6 +44,52 @@ def mix() -> dict:
 def reset():
     _cache.clear()
     _CAT.clear()
+
+
+def elite_calib() -> dict:
+    """Récord honesto por nivel (data/models/elite_calib.json, scripts/calibrar_elite.py)."""
+    if "ec" not in _cache:
+        try:
+            import json
+            _cache["ec"] = json.loads((MODELS / "elite_calib.json").read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            _cache["ec"] = {}
+    return _cache["ec"]
+
+
+def elite_prob(p_mkt_side: float | None, p_brain_side: float | None) -> float | None:
+    """Probabilidad mostrada de una Más/Menos Élite (scripts/calibrar_elite.py):
+    logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)). None si no hay calibración."""
+    aj = elite_calib().get("ajuste") or {}
+    if not aj or p_mkt_side is None or p_brain_side is None:
+        return None
+    z = float(_logit(min(max(p_mkt_side, 0.05), 0.95)))
+    g = float(_logit(min(max(p_brain_side, 0.05), 0.95))) - z
+    return float(1 / (1 + np.exp(-(z + float(aj["delta"]) + float(aj["beta"]) * g))))
+
+
+def elite_side_prob(p_mkt_side: float | None, p_side: float, super_: bool, p_raw_side: float | None = None) -> float:
+    """Probabilidad final de una Élite. Con calibración: mercado + ajuste real (usa la prob. de Cinna SIN la isotónica,
+    p_raw_side, igual que en el ajuste). Sin el archivo: la fórmula anterior (plus del récord del backtest)."""
+    p = elite_prob(p_mkt_side, p_raw_side if p_raw_side is not None else p_side)
+    if p is not None:
+        return p
+    hs = history("super" if super_ else "elite_solo") or history("elite")
+    if not (hs and hs.get("hit")) or p_mkt_side is None:
+        return p_side
+    lift = float(hs["hit"]) - float(hs.get("mkt") or 0.51)
+    if not 0.45 <= p_mkt_side <= 0.62:
+        lift *= 0.5
+    return 0.6 * min(0.95, p_mkt_side + max(lift, 0.0)) + 0.4 * p_side
+
+
+def elite_record_text(super_: bool) -> str | None:
+    """'~56% real en 2,283 picks de 2024-2026' para los textos."""
+    ec = elite_calib()
+    c = (ec.get("niveles") or {}).get("super" if super_ else "elite_solo")
+    if not c or not c.get("hit"):
+        return None
+    return f"~{c['hit']:.0%} real en {c['n']:,} picks de {ec.get('temporadas_ajuste', '')}"
 
 
 def _logit(p):

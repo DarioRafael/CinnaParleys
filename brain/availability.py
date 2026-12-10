@@ -62,7 +62,7 @@ _STARTER = re.compile(r"\b(in line to start|expected to start|set to start|will 
 
 DOWN = {"out", "ir", "suspended", "released"}
 UP = {"expected", "return", "starter"}
-DESIGNATION = {"questionable", "doubtful", "gtd", "dnp", "limited", "full"}
+DESIGNATION = {"questionable", "doubtful", "gtd", "dnp", "limited", "full", "concussion"}
 
 
 def compute(roster: list[dict], espn_inj: list[dict], nfl_inj: list[dict], sleeper: dict,

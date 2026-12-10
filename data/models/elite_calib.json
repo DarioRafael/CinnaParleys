@@ -1,0 +1,89 @@
+{
+ "built": "2026-12-10T03:35:28Z",
+ "min_mkt_side": 0.45,
+ "temporadas_ajuste": "2024-2026",
+ "nota": "logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)); récord deja-una-fuera + en vivo.",
+ "ajuste": {
+  "delta": 0.0701,
+  "beta": 0.5604,
+  "n": 4554
+ },
+ "niveles": {
+  "elite_solo": {
+   "delta": 0.2137,
+   "n": 2283,
+   "hit": 0.5606657906263688,
+   "pm_medio": 0.5077342551477038
+  },
+  "super": {
+   "delta": 0.2764,
+   "n": 2271,
+   "hit": 0.5759577278731837,
+   "pm_medio": 0.5076645061649159
+  },
+  "elite": {
+   "delta": 0.2449,
+   "n": 4554,
+   "hit": 0.5682916117698726,
+   "pm_medio": 0.5076994725522028
+  }
+ },
+ "por_temporada": {
+  "2023": {
+   "elite": {
+    "n": 3268,
+    "hit": 0.5293757649938801
+   },
+   "super": {
+    "n": 2060,
+    "hit": 0.5368932038834952
+   },
+   "fuente": "backtest"
+  },
+  "2024": {
+   "elite": {
+    "n": 1050,
+    "hit": 0.560952380952381
+   },
+   "super": {
+    "n": 448,
+    "hit": 0.5691964285714286
+   },
+   "fuente": "backtest"
+  },
+  "2025": {
+   "elite": {
+    "n": 375,
+    "hit": 0.6293333333333333
+   },
+   "super": {
+    "n": 72,
+    "hit": 0.7638888888888888
+   },
+   "fuente": "backtest"
+  },
+  "2026": {
+   "elite": {
+    "n": 3129,
+    "hit": 0.5634387983381272
+   },
+   "super": {
+    "n": 1751,
+    "hit": 0.5699600228440891
+   },
+   "fuente": "backtest+vivo"
+  }
+ },
+ "quitadas_mercado_en_contra": {
+  "n": 781,
+  "hit": 0.4033290653008963
+ },
+ "elite_antes_del_filtro": {
+  "n": 8603,
+  "hit": 0.5385330698593513
+ },
+ "elite": {
+  "n": 7822,
+  "hit": 0.5520327282025057
+ }
+}

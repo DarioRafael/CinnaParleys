@@ -57,7 +57,7 @@ def main() -> dict:
         pb = sel.predict_proba(BT.selector_features(te, te["p_heur"].values))[:, 1]
         eh, wh, sh, dh = BT._side_ev(te, te["p_heur"].values)
         eb, _, sb, _ = BT._side_ev(te, pb)
-        elite = (eh >= 0.03) & (eb >= 0.03) & (sh == sb)
+        elite = BT.elite_mask(te, eh, eb, sh, sb)
         side_p = np.where(sh == "over", te["p_heur"].values, 1 - te["p_heur"].values)
         top = BT.top_elite_validation(te, elite, wh, side_p, dh)
         pw = BT.plan_weeks(te, elite, wh, side_p, dh)

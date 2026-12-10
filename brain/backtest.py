@@ -22,6 +22,7 @@ from sklearn.preprocessing import StandardScaler
 
 from . import db
 from . import market as MK
+from . import meta as ME
 from .config import FEAT, MODELS, RAW
 from .ingest import action as AN
 from .models import props as PR
@@ -320,6 +321,12 @@ def _side_ev(df: pd.DataFrame, p_over: np.ndarray):
     return np.array(evs), np.array(wins, dtype=bool), np.array(sides), np.array(decs)
 
 
+def elite_mask(df: pd.DataFrame, eh, eb, sh, sb) -> np.ndarray:
+    """Élite: Cinna y el selector con valor del mismo lado, y el mercado no pone ese lado como claro perdedor."""
+    pm_side = np.where(sh == "over", df["p_mkt"].values, 1 - df["p_mkt"].values)
+    return (eh >= ME.ELITE_EV) & (eb >= ME.ELITE_EV) & (sh == sb) & (pm_side >= ME.MIN_MKT_SIDE)
+
+
 def _sel_stats(mask, wins, decs=None) -> dict:
     """Aciertos y retorno. El retorno se mide al momio TÍPICO del consenso (con el margen normal de una casa,
     ~-110), no al mejor precio: es la cifra conservadora."""
@@ -576,8 +583,8 @@ def run(seasons=(2024, 2025, 2026), rebuild: bool = True) -> dict:
                 eh, wh, sh, dh = _side_ev(t, t["p_heur"].values)
                 eb, wb, sb, _ = _side_ev(t, pb)
                 side_p = np.where(sh == "over", t["p_heur"].values, 1 - t["p_heur"].values)
-                elite = (eh >= 0.03) & (eb >= 0.03) & (sh == sb)
-                super_ = (eh >= 0.05) & (eb >= 0.05) & (sh == sb)
+                elite = elite_mask(t, eh, eb, sh, sb)
+                super_ = elite & (eh >= ME.SUPER_EV) & (eb >= ME.SUPER_EV)
                 rep[f"seleccion_{label}"] = {
                     "valor": _sel_stats(eh >= 0.03, wh, dh), "elite": _sel_stats(elite, wh, dh),
                     "elite_solo": _sel_stats(elite & ~super_, wh, dh),

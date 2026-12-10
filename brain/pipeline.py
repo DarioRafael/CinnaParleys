@@ -174,6 +174,12 @@ def _refresh_once(scope: str = "quick") -> dict:
             SPL.grade()
         except Exception as e:  # noqa: BLE001
             log.warning("plan de la semana: %s", e)
+        try:                        # radar de oportunidades: se arma, se guarda antes de cada partido y se califica
+            from . import radar as RD
+            RD.snapshot()
+            RD.grade()
+        except Exception as e:  # noqa: BLE001
+            log.warning("radar: %s", e)
         try:                        # parlays armados por partido: se guarda la última versión antes del kickoff
             from . import armados as ARM
             ARM.snapshot()
@@ -544,6 +550,11 @@ def _refresh_core() -> dict:
                                    for k, v in notes.items() if v.get("dep_rec") or v.get("dep_rush")})
     except Exception as e:  # noqa: BLE001
         log.warning("bajas/dependencias: %s", e)
+    try:        # radar: IA de absorción (quién se queda con el volumen de los que faltan)
+        from . import radar as RD
+        log.info("absorción IA: %s jugadores", RD.guardar_absorcion(feats, season))
+    except Exception as e:  # noqa: BLE001
+        log.warning("absorción IA: %s", e)
     _, dist = PR.load()
     ranks = _defense_ranks(frows)
     experts = {}
@@ -1082,13 +1093,21 @@ def _game_market_picks(g: dict, s: dict, calib: dict | None = None) -> list[dict
                 tier = "valor"
             elif ev is not None and ev >= 0.02 and 0.25 <= p < 0.42:
                 tier = "arriesgada"
-        elif market in ("spread", "total"):
+        elif market == "spread":
+            # hándicap: abajo de 60% es un volado (2023-25 a la línea de cierre 49.6% en 846 partidos; 2026 en vivo
+            # 48% en 114). Arriba de 60%, 2026: 71% (31). Sólo se recomienda arriba de SPREAD_MIN.
+            if p >= SPREAD_MIN and (ev is None or ev >= -0.02):
+                tier = "segura"
+        elif market == "total":
             if ev is not None and ev >= 0.035 and disc <= 0.12:
                 tier = "valor"
             elif p >= 0.6 and (ev is None or ev >= -0.02):
                 tier = "segura"
         conf = float(np.clip(40 + (p - 0.5) * 120 + (ev or 0) * 250 - disc * 60, 0, 100))
-        if market in ("spread", "total") and tier == "valor":
+        if market == "spread" and p < SPREAD_MIN:
+            why = list(why) + [f"Sólo como referencia: con menos de {SPREAD_MIN:.0%} los hándicaps de Cinna acertaron "
+                               "49-50% (2023-2026). No entra en parlays."]
+        if market == "total" and tier == "valor":
             why = list(why) + ["Ojo: en hándicap y totales el mercado es muy eficiente; 2019-2025 el desacuerdo de Cinna "
                                "con la línea de cierre acertó ~51%. Úsalo como opinión, no como ventaja probada."]
         return {**base, "pick_id": f"{g['game_id']}|{market}|{side}|{line}", "log_id": log_line,
@@ -1098,7 +1117,8 @@ def _game_market_picks(g: dict, s: dict, calib: dict | None = None) -> list[dict
                 "book": book, "odds": odds, "dec": dec, "kelly": MK.kelly(p, dec) if dec else None,
                 "agree": implied is None or (p - 0.5) * (implied - 0.5) >= 0, "tier": tier, "confidence": conf,
                 "fair_american": PK.prob_to_american(p), "fair_decimal": PK.prob_to_decimal(p),
-                "title": title, "reasons": {"facts": why}}
+                "title": title, "reasons": {"facts": why},
+                "solo_opinion": market == "spread" and p < SPREAD_MIN}
 
     # --- ganador
     ml_opts = []
@@ -1218,9 +1238,13 @@ def _game_market_picks(g: dict, s: dict, calib: dict | None = None) -> list[dict
                             "team": side if market in ("ml", "spread") else None,
                             "prob": round(p, 4), "prob_market": None, "ev": round(p * dec - 1, 4) if dec else None,
                             "book": hb, "odds": odds, "dec": dec, "title": title, "tier": None, "elite": False,
+                            "solo_opinion": market == "spread" and p < SPREAD_MIN,
                             "agree": None, "experts_agree": None, "confidence": 50,
                             "reasons": {"facts": [f"Línea de {hb}: {title} · momio {'+' if odds > 0 else ''}{int(odds)}"]}})
     return out
+
+
+SPREAD_MIN = 0.60      # hándicap: probabilidad mínima para recomendarlo o meterlo en parlays
 
 
 def novig(a, b):
@@ -1404,8 +1428,13 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                         eb = max((_ev(sel, "over"), "over"), (_ev(sel, "under"), "under"))
                         same = eh[1] == eb[1] == side
                         ou_meta.update({"side": side, "sel_over": sel, "ev_brain": eh[0], "ev_sel": eb[0],
-                                        "elite": same and eh[0] >= 0.03 and eb[0] >= 0.03,
-                                        "super": same and eh[0] >= 0.05 and eb[0] >= 0.05})
+                                        "elite": same and eh[0] >= ME.ELITE_EV and eb[0] >= ME.ELITE_EV,
+                                        "super": same and eh[0] >= ME.SUPER_EV and eb[0] >= ME.SUPER_EV})
+                        # la casa pone este lado como claro perdedor (<45%): ahí las "Élite" acertaron ~40% → no
+                        pm_side_ = cons["p_over"] if side == "over" else 1 - cons["p_over"]
+                        if ou_meta.get("elite") and pm_side_ < ME.MIN_MKT_SIDE:
+                            ou_meta.update({"elite": False, "super": False,
+                                            "mercado_en_contra": f"la casa le da {pm_side_:.0%} a este lado"})
                         # retroalimentación por categoría: si este tipo de Élite viene perdiendo, no se etiqueta
                         if ou_meta.get("elite"):
                             cat_ = ME.category(stat, side)
@@ -1466,13 +1495,10 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                 p_kal_side = (pk_ if side == "over" else 1 - pk_) if pk_ is not None else None
                 if elite:
                     hs = ME.history("super" if super_elite else "elite_solo") or ME.history("elite")
-                    if hs and hs.get("hit") and p_mkt_side is not None:
-                        # la ventaja élite es un "plus" sobre el mercado (+7 a +11 puntos en el backtest), no un % fijo;
-                        # casi toda la muestra es de líneas parejas: fuera de ellas el plus se reduce a la mitad
-                        lift = float(hs["hit"]) - float(hs.get("mkt") or 0.51)
-                        if not 0.45 <= p_mkt_side <= 0.62:
-                            lift *= 0.5
-                        p_side = 0.6 * min(0.95, p_mkt_side + max(lift, 0.0)) + 0.4 * p_side
+                    if p_mkt_side is not None:
+                        # la ventaja élite es un "plus" sobre el mercado, no un % fijo: lo que ese nivel le ha ganado
+                        # DE VERDAD al mercado (deja-una-fuera + en vivo, scripts/calibrar_elite.py)
+                        p_side = ME.elite_side_prob(p_mkt_side, p_side, super_elite, p_raw_side)
                         ev = (p_side * dec_eff - 1) if dec_eff else None
                 tier = PK.classify3(kind, p_side, ev, conf, p_play, disc, elite, super_elite, dec_eff)
                 if elite:
@@ -1482,11 +1508,19 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                     hs = {"n": bh["n"], "hit": bh["real"]} if bh else None
                 unit = entry["unit"]
                 facts = [f"Proyección {q[2]:.1f} {unit} (80% de las veces entre {q[0]:.0f} y {q[4]:.0f})"]
-                if elite and hs:
+                rec_ = ME.elite_record_text(super_elite) if elite else None
+                if elite and rec_:
+                    facts.insert(0, f"{'Súper élite' if super_elite else 'Élite'}: Cinna y el meta-modelo coinciden. "
+                                    f"Picks así: {rec_}, contando temporadas que el modelo no vio y esta temporada en vivo")
+                elif elite and hs:
                     vs_mkt = f"cuando el mercado les daba {hs['mkt']:.0%} " if hs.get("mkt") else ""
                     facts.insert(0, f"{'Súper élite' if super_elite else 'Élite'}: Cinna y el meta-modelo coinciden. "
                                     f"Picks así acertaron {hs['hit']:.0%} {vs_mkt}"
                                     f"({hs['n']:,} apuestas reales, {ME.seasons_label()})")
+                elif kind == "ou" and ou_meta.get("mercado_en_contra"):
+                    q_ = ME.elite_calib().get("quitadas_mercado_en_contra") or {}
+                    facts.insert(0, f"No es Élite aunque Cinna y el meta-modelo coinciden: {ou_meta['mercado_en_contra']}"
+                                    + (f"; picks así acertaron {q_['hit']:.0%} ({q_['n']:,})" if q_.get("hit") else ""))
                 elif hs and hs.get("n", 0) >= 100:
                     facts.append(f"Picks con esta probabilidad acertaron {hs['hit']:.0%} en el backtest ({hs['n']:,} apuestas reales)")
                 if kind == "ou" and elite:
@@ -1749,12 +1783,8 @@ def _house_player(stat, m, cons, cands, ou_meta, p_over_at, mu, r, g, gid, pid, 
             if kind_h == "ou" and ou_meta.get("elite") and cons and sd == ou_meta.get("side"):
                 if (L >= cons["line"]) if sd == "under" else (L <= cons["line"]):
                     elite, super_ = True, bool(ou_meta.get("super"))
-                    hs = ME.history("super" if super_ else "elite_solo") or ME.history("elite")
-                    if hs and hs.get("hit") and pms is not None:
-                        lift = float(hs["hit"]) - float(hs.get("mkt") or 0.51)
-                        if not 0.45 <= pms <= 0.62:
-                            lift *= 0.5
-                        ps = 0.6 * min(0.95, pms + max(lift, 0.0)) + 0.4 * ps
+                    if pms is not None:
+                        ps = ME.elite_side_prob(pms, ps, super_, float(praw))     # praw ya es del lado
             dec = MK.am_to_dec(odds_)
             ev = ps * dec - 1 if dec else None
             if kind_h == "alt":

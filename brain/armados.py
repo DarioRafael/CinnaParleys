@@ -4,7 +4,7 @@ con el porqué de cada pata. También combina varios partidos en un solo parlay 
 Cada pata es algo que ya mostró ventaja o calibración en datos reales:
   - escalones X+ de la casa (los de tus capturas de Playdoit/Draftea si los escaneaste, si no los de Playdoit o su
     patrón): 88% dicho → 88% real en ~93 mil escalones 2025-26;
-  - la Más/Menos Élite del partido (una sola: regla de Draftea): ~59% real; Súper élite ~61%.
+  - la Más/Menos Élite del partido (una sola: regla de Draftea): ~56% real; Súper élite ~57-58% (2024-26 con 2026 en vivo).
   - mercados del partido (ganador, ventaja, puntos, puntos por equipo, touchdowns, goles de campo, 1ª mitad):
     probabilidad validada fuera de muestra con 2,068 partidos (brain/anotaciones.py); los goles de campo son «casi azar»
     (probabilidad de liga, sin ventaja) y se dice así en la pata.
@@ -26,6 +26,7 @@ from . import db
 from . import escaleras as ES
 from . import guiones as GU
 from . import lineas_casa as LC
+from . import meta as ME
 from . import super_parlay as SP
 from .models import joint as JT
 from .util import get_logger, iso, now_utc
@@ -163,8 +164,9 @@ def _elite(g: dict, ctx: dict, rows: dict) -> list[dict]:
         cat = SP.LABEL.get(d["market"], d.get("market_label") or d["market"])
         porque = (f"Proyecta {_num(med)} {cat}; la línea es {_num(float(d['line']))}"
                   + (f" (le sobra {_num(sobra)} del lado {lado.lower()})" if sobra and sobra > 0 else ""))
-        fav = [("Súper élite: Cinna y el meta-modelo coinciden fuerte (~61% real 2025-26)" if d.get("super_elite")
-                else "Élite: Cinna y el meta-modelo coinciden (~59% real 2025-26)")]
+        rec_ = ME.elite_record_text(bool(d.get("super_elite")))
+        fav = [("Súper élite: Cinna y el meta-modelo coinciden fuerte" if d.get("super_elite")
+                else "Élite: Cinna y el meta-modelo coinciden") + (f" ({rec_})" if rec_ else "")]
         if d.get("p_kalshi") is not None:
             fav.append(f"Kalshi le da {float(d['p_kalshi']):.0%} al mismo lado")
         contra = [str(x) for x in (d.get("depende_de") or [])][:2]

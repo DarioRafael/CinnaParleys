@@ -29,8 +29,12 @@ EVENT_RULES = [
     ("gtd", r"\bgame[- ]time decision\b", 0.55, 0.9, "Decisión de último momento"),
     ("questionable", r"\bquestionable\b(?! to return)", 0.65, 0.92, "En duda (questionable)"),
     ("dnp", r"\b(did not practice|didn'?t practice|did not participate|didn'?t participate|sat out practice|"
-            r"absent from practice|dnp|non-?participant|(isn'?t|is not|wasn'?t|was not|not) participating)\b",
+            r"absent from practice|dnp|non-?participant|(isn'?t|is not|wasn'?t|was not|not) participating|"
+            r"out of practice|(missed|misses|missing|held out of|kept out of) (\w+ )?practice)\b",
      0.45, None, "No entrenó"),
+    # conmoción: "out of practice with a concussion" (Judkins, sem 14 de 2026) no generaba ningún evento
+    ("concussion", r"\b(concussion( protocol)?|in the protocol|head injury)\b(?! (protocol )?(cleared|clearance))",
+     0.5, 0.9, "Protocolo de conmoción"),
     ("limited", r"\b(limited (in |at )?practice|limited participant|was limited)\b", 0.7, 0.95, "Entrenó limitado"),
     ("full", r"\b(full practice|practiced fully|full participant|full participation|full go|no injury designation|"
              r"removed from (the )?injury report)\b", 0.95, 1.0, "Entrenó completo"),
@@ -49,6 +53,8 @@ EVENT_RULES = [
     ("signed", r"\b(signed|signs|re-signed|agreed to terms)\b", None, None, "Firma"),
 ]
 _COMPILED = [(t, re.compile(rx, re.I), p, s, lab) for t, rx, p, s, lab in EVENT_RULES]
+_CLEARED = re.compile(r"\b(clear(ed|s)?|exit(ed|s)?|passe[ds]?)\b[^.!?;]{0,25}\b(concussion|protocol)\b|"
+                      r"\bout of (the )?(concussion )?protocol\b", re.I)
 _NEG = re.compile(r"\b(not (been )?ruled out|no longer (questionable|doubtful)|avoid(ed|s)? (a )?(serious|major))\b", re.I)
 # negación justo antes del evento: "isn't getting benched", "won't be placed on IR", "no plans to release"
 # (semana 6 de 2026: un titular de CBS "Cam Ward isn't getting benched, but should Titans…?" se leyó como "pierde la
@@ -175,6 +181,8 @@ def extract_events(text: str) -> list[dict]:
             continue
         if neg and t in ("out", "questionable", "doubtful"):
             continue
+        if t == "concussion" and _CLEARED.search(text):
+            continue                      # "cleared (from) the concussion protocol" = buena noticia
         if _NEG_BEFORE.search(text[max(0, m.start() - 45):m.start()]):
             continue                      # el evento está negado
         if spec and t in _IMPACTO:

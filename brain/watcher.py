@@ -18,7 +18,7 @@ from .ingest import news as NEWS
 from .util import get_logger, iso, now_utc, parse_dt
 
 log = get_logger("vigilante")
-DECISIVOS = {"out", "ir", "suspended", "doubtful", "gtd", "questionable", "dnp", "limited", "return", "snaps",
+DECISIVOS = {"out", "ir", "suspended", "doubtful", "gtd", "questionable", "dnp", "limited", "return", "snaps", "concussion",
              "starter", "benched", "trade", "released"}
 SEVERIDAD = {"out": 3, "injured reserve": 3, "doubtful": 2, "questionable": 1, "day-to-day": 1}
 

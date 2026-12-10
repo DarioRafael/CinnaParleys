@@ -1,7 +1,7 @@
 "use client";
 
 import { Duo, IconTile, PIcon, Tone } from "./icons";
-import { Alarm, Calculator, Cards, ChartLineUp, ChatsCircle, Football, FootballHelmet, Newspaper, NotePencil, Popcorn, Target, Ticket } from "@phosphor-icons/react";
+import { Alarm, Calculator, Cards, ChartLineUp, ChatsCircle, Crosshair, Football, FootballHelmet, Newspaper, NotePencil, Popcorn, Target, Ticket } from "@phosphor-icons/react";
 import clsx from "clsx";
 import { Menu as MenuIcon, Play, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -31,6 +31,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   {
     title: "a jugar",
     items: [
+      { href: "/radar", label: "Radar", hint: "A quién apostarle y por qué", icon: Crosshair, tone: "lila" },
       { href: "/armados", label: "Armados", hint: "Parlays listos por partido", icon: Cards, tone: "rosa" },
       { href: "/parlays", label: "Parlays", hint: "Súper parlay y guiones", icon: Ticket, tone: "miel" },
       { href: "/draftea", label: "Draftea", hint: "Tus líneas, revisadas", icon: NotePencil, tone: "menta" },
@@ -55,6 +56,7 @@ const PRECARGA: Record<string, string[]> = {
     "/api/parlays?mode=top_elite&legs=2&top=1&casa=Draftea", "/api/parlays?mode=top_elite&legs=3&top=1&casa=Draftea",
     "/api/parlays?mode=balanceada&top=1&casa=Draftea"],
   "/picks": ["/api/picks?limit=500"],
+  "/radar": ["/api/radar"],
   "/noticias": ["/api/news?only_impact=true&limit=80", "/api/changes?limit=40", "/api/injuries?key_only=true", "/api/videos?limit=16"],
   "/videos": ["/api/videos?limit=160"],
   "/parlays": ["/api/week", "/api/parlays?mode=top_elite&casa=Draftea", "/api/super_parlay", "/api/guiones?n=8&nivel=0.65",

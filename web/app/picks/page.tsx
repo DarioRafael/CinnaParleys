@@ -14,19 +14,22 @@ type Tier = "segura" | "valor" | "arriesgada" | "todas";
 type Kind = "todos" | "ou" | "alt" | "td" | "game" | "mercado";
 
 type BtSel = { n: number; hit: number | null; roi?: number } | null | undefined;
-type Bt = { seasons?: { test: number; cur: number }; super_test?: BtSel; super_cur?: BtSel; elite_solo_test?: BtSel; elite_solo_cur?: BtSel };
+type Bt = { seasons?: { test: number; cur: number }; super_test?: BtSel; super_cur?: BtSel; elite_solo_test?: BtSel; elite_solo_cur?: BtSel;
+  real?: { periodo?: string; super?: BtSel; elite_solo?: BtSel } };
 
 const pc = (x?: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 const roiTxt = (x: BtSel) => (x?.roi != null ? ` (retorno ${x.roi >= 0 ? "+" : ""}${Math.round(x.roi * 100)}%)` : "");
 
 function info(bt?: Bt): Record<string, { icon: typeof ShieldCheck; title: string; text: string }> {
   const ss = bt?.seasons;
-  const hist = (a: BtSel, b: BtSel) => (a && ss
+  const hist = (a: BtSel, b: BtSel, r?: BtSel) => (r?.n && bt?.real?.periodo
+    ? ` Acertaron ${pc(r.hit)} en ${r.n.toLocaleString("es-MX")} picks de ${bt.real.periodo}, contando temporadas que el modelo no vio y esta temporada en vivo.`
+    : a && ss
     ? ` Acertaron ${pc(a.hit)} en ${ss.test}${roiTxt(a)}${b?.n ? ` y ${pc(b.hit)} en ${ss.cur}${roiTxt(b)}` : ""} contra líneas de cierre.`
     : "");
   return {
-    segura: { icon: ShieldCheck, title: "Seguras", text: `En Más/Menos son los Súper élite: Cinna y el meta-modelo coinciden con más fuerza.${hist(bt?.super_test, bt?.super_cur)} En escaleras y TDs son las muy probables (aciertan ~90%), pero la casa las paga poco: sirven de base para parlays, solas no ganan a la larga. En «Mercados» (puntos y touchdowns del partido) son los escalones que pasan ~8 de cada 10 veces; todas sus líneas están en la pestaña Mercados de cada partido.` },
-    valor: { icon: Gem, title: "Valor", text: `Picks Élite de Más/Menos: Cinna y el meta-modelo (entrenado con apuestas reales) van del mismo lado.${hist(bt?.elite_solo_test, bt?.elite_solo_cur)} Para ganarle a -110 basta 52.4%.` },
+    segura: { icon: ShieldCheck, title: "Seguras", text: `En Más/Menos son los Súper élite: Cinna y el meta-modelo coinciden con más fuerza.${hist(bt?.super_test, bt?.super_cur, bt?.real?.super)} En escaleras y TDs son las muy probables (aciertan ~90%), pero la casa las paga poco: sirven de base para parlays, solas no ganan a la larga. En «Mercados» (puntos y touchdowns del partido) son los escalones que pasan ~8 de cada 10 veces; todas sus líneas están en la pestaña Mercados de cada partido.` },
+    valor: { icon: Gem, title: "Valor", text: `Picks Élite de Más/Menos: Cinna y el meta-modelo (entrenado con apuestas reales) van del mismo lado.${hist(bt?.elite_solo_test, bt?.elite_solo_cur, bt?.real?.elite_solo)} Para ganarle a -110 basta 52.4%.` },
     arriesgada: { icon: Flame, title: "Arriesgadas", text: "Pagan mucho pero fallan seguido: TDs, techos altos, underdogs y tiempo extra. En el backtest no mostraron ventaja a la larga: juégalas con poco." },
   };
 }

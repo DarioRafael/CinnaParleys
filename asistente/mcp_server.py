@@ -592,6 +592,28 @@ def informe(equipo_o_partido: str) -> dict:
 
 @server.tool()
 @_con_avisos
+def radar() -> dict:
+    """RADAR DE OPORTUNIDADES: los mejores para apostarle esta semana y POR QUÉ. Junta señales probadas contra líneas
+    reales: IA de bajas (cuando faltan compañeros, el «beneficiado» que la casa sobrevalora → Menos, ~58% en 2023-25),
+    Élite + IA (~57%), «llega tocado» (receptor/corredor con noticia de lesión o práctica limitada que sí juega → Menos,
+    ~64% en 2026) y Élite/Súper élite. También dice quién se queda con el volumen de los que faltan según la IA
+    (contexto: el Más de lo obvio acertó ~49%, la casa ya lo mete). Úsalo cuando pregunten «¿a quién le apuesto?»,
+    «¿quién se beneficia de la baja de X?» o «¿qué ves esta semana?». Explica cada pick con sus señales y su récord."""
+    d = _get("/api/radar")
+    if d.get("error"):
+        return {"error": d["error"]}
+    return _no_nan({
+        "semana": d.get("semana"), "como_se_calcula": d.get("nota"),
+        "oportunidades": [{"pick": o["titulo"], "partido": o.get("partido"), "prob": _pct(o.get("prob")),
+                           "mercado": _pct(o.get("prob_mercado")), "momio": _am(o.get("momio")), "casa": o.get("casa"),
+                           "señales": o.get("senales"), "por_que": o.get("por_que"), "contexto": o.get("contexto")}
+                          for o in (d.get("oportunidades") or [])[:15]],
+        "quien_absorbe_el_volumen": d.get("beneficiados"),
+        "record_real_del_radar": d.get("record"), "validacion": d.get("validacion")})
+
+
+@server.tool()
+@_con_avisos
 def plan_semana(banca: float = 1000, riesgo: str = "conservador") -> dict:
     """PLAN DE LA SEMANA (lo más sólido para armar parlays en Draftea): las 6 Élite más probables de la semana, una
     por partido, revisadas con la línea EXACTA de Playdoit (≈ Draftea), y qué parlays hacer y cuánto apostar en cada

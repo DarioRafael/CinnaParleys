@@ -152,6 +152,8 @@ def grade_finished() -> int:
         SPL.grade()                          # el súper parlay y su semáforo
         from . import armados as ARM
         ARM.grade()                          # los parlays armados por partido
+        from . import radar as RD
+        RD.grade()                           # el radar de oportunidades
     except Exception as e:  # noqa: BLE001
         log.warning("plan: %s", e)
     if n:
@@ -640,6 +642,12 @@ def weekly() -> dict:
             GH.build()
             from scripts.validacion import main as validar
             validar()
+            from scripts.calibrar_elite import main as calibrar_elite
+            calibrar_elite()                  # % honesto de Élite / Súper élite (deja-una-fuera + en vivo)
+            from .models import absorcion as AB
+            AB.train()                        # IA de absorción de volumen con la semana nueva
+            from . import radar as RD
+            RD.validar()                      # récord de cada señal del radar contra líneas reales
             from scripts.validar_anotaciones import main as validar_anotaciones
             validar_anotaciones()             # pesos de touchdowns / goles de campo / puntos alternos con la semana nueva
         except Exception as e:  # noqa: BLE001

@@ -10,6 +10,7 @@ su nivel de evidencia para no vender humo:
 from __future__ import annotations
 
 from . import db
+from . import meta as ME
 from .util import get_logger
 
 log = get_logger("informe")
@@ -184,7 +185,8 @@ def build(game_id: str) -> dict:
     ang = []
     for p in el[:4]:
         ang.append({"angulo": f"Pierna ancla: {p.get('title')} ({'súper élite' if p.get('super_elite') else 'élite'}, {_pct(p.get('prob'))})",
-                    "evidencia": "validado", "por_que": "Los Élite ganaron ~59% contra líneas reales en la temporada de prueba.",
+                    "evidencia": "validado", "por_que": "Los Élite ganaron " + (ME.elite_record_text(bool(p.get("super_elite"))) or "~56% real")
+                               + " contra líneas reales.",
                     "tipo": "ancla", "titulo": p.get("title"), "prob": _r(p.get("prob"), 3), "headshot": p.get("headshot"),
                     "nivel": "súper élite" if p.get("super_elite") else "élite"})
     adj = un.get("ajuste") or {}

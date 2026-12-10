@@ -175,6 +175,7 @@ def evaluate(r: dict) -> dict:
     p_side = p_over if side == "over" else 1 - p_over
     elite = None
     if stat != "tds":
+        p_side_raw = p_side
         p_side = ME.calibrate("ou" if near else "alt", p_side)     # lo que realmente acertaron picks así
         # si esta línea es la del pick Élite (mismo lado y línea igual o mejor que el consenso), se usa su historial
         mline, mpo = st.get("market_line"), st.get("market_p_over")
@@ -186,13 +187,8 @@ def evaluate(r: dict) -> dict:
                     continue
                 if (line >= mline) if side == "under" else (line <= mline):
                     elite = "súper élite" if d.get("super_elite") else "élite"
-                    hs = ME.history("super" if d.get("super_elite") else "elite_solo") or ME.history("elite")
                     pms = mpo if side == "over" else 1 - mpo
-                    if hs and hs.get("hit"):
-                        lift = float(hs["hit"]) - float(hs.get("mkt") or 0.51)
-                        if not 0.45 <= pms <= 0.62:
-                            lift *= 0.5
-                        p_side = 0.6 * min(0.95, pms + max(lift, 0.0)) + 0.4 * p_side
+                    p_side = ME.elite_side_prob(pms, p_side, bool(d.get("super_elite")), p_side_raw)
                 break
         if near and elite is None:
             # Sin Élite el cerebro se pasa de confiado cuando no coincide con el mercado: en 2024-26 las Más/Menos con

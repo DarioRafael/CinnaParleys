@@ -570,6 +570,9 @@ def picks(tier: str | None = None, kind: str | None = None, game_id: str | None 
     res = ME.resumen()
     bt = {"seasons": ME.seasons(), **{k: res.get(k) for k in ("elite_solo_test", "elite_solo_cur", "super_test",
                                                                "super_cur", "elite_test", "elite_cur")}}
+    ec = ME.elite_calib()
+    if ec.get("niveles"):      # récord honesto: temporadas que el modelo no vio + esta temporada en vivo
+        bt["real"] = {"periodo": ec.get("temporadas_ajuste"), **{k: ec["niveles"].get(k) for k in ("super", "elite_solo")}}
     return {"picks": rows[:limit], "counts": counts, "bt": bt,
             "labels": {"segura": "Seguras", "valor": "Valor", "arriesgada": "Arriesgadas"}}
 
@@ -984,6 +987,21 @@ def menu():
         "tips": tips,
         "ahora": iso(now),
     }
+
+
+@app.get("/api/radar")
+def radar():
+    """Radar de oportunidades: a quién apostarle y por qué (IA de bajas, noticias, Élite), con récord real."""
+    from brain import radar as RD
+    from brain import draftea as DR
+    r = db.kv_get("radar")
+    if not r:
+        r = RD.build()
+    r = dict(r)
+    r["record"] = RD.record()
+    r["validacion"] = {k: v for k, v in RD.validacion().items() if k in ("ia_bajas", "elite_ia", "tocado", "obvio_mas",
+                                                                       "referencia_elite_menos", "absorcion")}
+    return DR._no_nan(r)
 
 
 @app.get("/api/plan")
