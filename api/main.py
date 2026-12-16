@@ -1086,14 +1086,15 @@ async def escanear(request: Request):
 @app.get("/api/armados")
 @cached(ttl=900)
 def armados(game_id: str | None = None, patas: int | None = None, pago: float | None = None, tipos: str | None = None,
-            excluir: str | None = None):
+            excluir: str | None = None, incluir: str | None = None):
     """Por partido: Seguro, Del partido, Partido cerrado, Si gana el favorito, Balanceado y Buen pago (hasta 3 opciones
     cada uno) con el porqué de cada pata. Con patas/pago/tipos/excluir arma además uno «A tu medida»."""
     from brain import armados as ARM
     from brain import draftea as DR
     prefs = {"patas": patas if patas and 2 <= patas <= 6 else None, "pago": pago if pago and 1.2 <= pago <= 100 else None,
              "tipos": [t for t in (tipos or "").split(",") if t in ("jugadores", "partido", "td")] or None,
-             "excluir": [x.strip() for x in (excluir or "").split(",") if x.strip()]}
+             "excluir": [x.strip() for x in (excluir or "").split(",") if x.strip()],
+             "incluir": [x.strip() for x in (incluir or "").split(",") if x.strip()][:3]}
     return DR._no_nan(ARM.build(game_id, prefs if any(prefs.values()) else None))
 
 

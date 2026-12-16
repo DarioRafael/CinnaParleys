@@ -158,6 +158,16 @@ def _migrate(eng: Engine) -> None:
                     if eng.dialect.name != "sqlite" and typ == "REAL":
                         typ = "DOUBLE PRECISION"
                     conn.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {c.name} {typ}'))
+        # graded_unico: una sola versión por jugador × mercado × lado (la última línea antes del partido). Cuando la
+        # línea se mueve durante la semana, cada línea queda como pick aparte en pick_log/graded; para contar récords
+        # (Élite, radar, plan) se usa ésta para no contar la misma apuesta 2-8 veces.
+        if eng.dialect.name == "sqlite":
+            conn.execute(text("DROP VIEW IF EXISTS graded_unico"))
+            conn.execute(text(
+                "CREATE VIEW graded_unico AS SELECT * FROM ("
+                " SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g.game_id, COALESCE(g.player_id, ''), g.market, g.side,"
+                "   (g.pick_id LIKE '%|alt|%') ORDER BY COALESCE(pl.run_at, '') DESC, g.pick_id DESC) AS rn_"
+                " FROM graded g LEFT JOIN pick_log pl ON pl.pick_id = g.pick_id) WHERE rn_ = 1"))
 
 
 def dumps(x: Any) -> str:

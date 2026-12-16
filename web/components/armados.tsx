@@ -20,8 +20,9 @@ type Cambios = { desde?: string; nada?: boolean; salieron?: string[]; entraron?:
 export type PartidoArmado = {
   game_id: string; partido: string; kickoff: string; home?: string; away?: string; plan: string[]; parlays: ParlayArmado[];
   descartadas: { titulo: string; prob: number; por_que: string[] }[]; avisos?: string[]; n_patas_revisadas: number;
-  cambios?: Cambios; jugadores?: string[]; hasta_donde?: Escalera[];
+  cambios?: Cambios; jugadores?: string[]; hasta_donde?: Escalera[]; a_tu_gusto?: Gusto[];
 };
+type Gusto = { enfoque: string; label: string; desc: string; situacion?: boolean; parlays: Parlay[] };
 type Nivel = { nivel: "seguro" | "probable" | "posible" | "techo"; label: string; x: number; prob: number; dec?: number | null;
   precio_real?: boolean; fuente?: string; guion?: { guion: string; prob: number; pasa: number } | null };
 type Escalera = { player_id: string; name: string; team: string; position: string; headshot?: string; label: string;
@@ -34,8 +35,8 @@ export type ArmadosResp = {
   partidos: PartidoArmado[]; frescura?: { aviso?: string | null }; nota?: string; error?: string;
   record?: Record<string, { n: number; salieron: number; acierto: number; decia: number; retorno_por_peso: number }>;
 };
-type Prefs = { patas: number | null; pago: number | null; tipos: string[]; excluir: string[] };
-const SIN_PREFS: Prefs = { patas: null, pago: null, tipos: [], excluir: [] };
+type Prefs = { patas: number | null; pago: number | null; tipos: string[]; excluir: string[]; incluir: string[] };
+const SIN_PREFS: Prefs = { patas: null, pago: null, tipos: [], excluir: [], incluir: [] };
 
 function query(gameId: string | undefined, p: Prefs) {
   const q = new URLSearchParams();
@@ -44,6 +45,7 @@ function query(gameId: string | undefined, p: Prefs) {
   if (p.pago) q.set("pago", String(p.pago));
   if (p.tipos.length) q.set("tipos", p.tipos.join(","));
   if (p.excluir.length) q.set("excluir", p.excluir.join(","));
+  if (p.incluir.length) q.set("incluir", p.incluir.join(","));
   const s = q.toString();
   return `/api/armados${s ? `?${s}` : ""}`;
 }
@@ -56,6 +58,8 @@ export function ArmadosConBoton({ gameId }: { gameId?: string }) {
   const { data, isLoading } = useApi<ArmadosResp>(url);
   const jugadores = useMemo(() => [...new Set((data?.partidos ?? []).flatMap((p) => p.jugadores ?? []))].sort(), [data]);
   const activo = !!(prefs.patas || prefs.pago || prefs.tipos.length || prefs.excluir.length);
+  const incluir = (n: string) => setPrefs({ ...prefs, incluir: prefs.incluir.includes(n)
+    ? prefs.incluir.filter((x) => x !== n) : [...prefs.incluir, n].slice(-3) });
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +74,7 @@ export function ArmadosConBoton({ gameId }: { gameId?: string }) {
         )}
       </div>
       {abierto && <PanelMedida prefs={prefs} setPrefs={setPrefs} jugadores={jugadores} />}
-      <Armados data={data} isLoading={isLoading} solo={!!gameId} />
+      <Armados data={data} isLoading={isLoading} solo={!!gameId} incluidos={prefs.incluir} onIncluir={incluir} />
     </div>
   );
 }
@@ -183,8 +187,8 @@ function PanelMedida({ prefs, setPrefs, jugadores }: { prefs: Prefs; setPrefs: (
 }
 
 /** Lista de partidos con sus armados. */
-export function Armados({ gameId, data: dataProp, isLoading: loadingProp, solo }: {
-  gameId?: string; data?: ArmadosResp; isLoading?: boolean; solo?: boolean;
+export function Armados({ gameId, data: dataProp, isLoading: loadingProp, solo, incluidos, onIncluir }: {
+  gameId?: string; data?: ArmadosResp; isLoading?: boolean; solo?: boolean; incluidos?: string[]; onIncluir?: (n: string) => void;
 }) {
   const propio = useApi<ArmadosResp>(dataProp === undefined && loadingProp === undefined ? query(gameId, SIN_PREFS) : null);
   const data = dataProp ?? propio.data;
@@ -198,7 +202,7 @@ export function Armados({ gameId, data: dataProp, isLoading: loadingProp, solo }
           <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0" /> {data.frescura.aviso}
         </div>
       )}
-      {data.partidos.map((p) => <PartidoArmados key={p.game_id} p={p} solo={solo ?? !!gameId} />)}
+      {data.partidos.map((p) => <PartidoArmados key={p.game_id} p={p} solo={solo ?? !!gameId} incluidos={incluidos} onIncluir={onIncluir} />)}
       {data.nota && (
         <p className="flex gap-2 text-xs text-mute"><Info size={15} className="mt-px shrink-0" />{data.nota}</p>
       )}
@@ -243,10 +247,24 @@ function QueCambio({ c }: { c: NonNullable<Cambios> }) {
   );
 }
 
-function PartidoArmados({ p, solo }: { p: PartidoArmado; solo: boolean }) {
+function PartidoArmados({ p, solo, incluidos, onIncluir }: {
+  p: PartidoArmado; solo: boolean; incluidos?: string[]; onIncluir?: (n: string) => void;
+}) {
   const [plan, setPlan] = useState(false);
   const teams = useTeams();
   const [away, home] = [p.away ?? p.partido.split(" @ ")[0], p.home ?? p.partido.split(" @ ")[1]];
+  const gusto = p.a_tu_gusto ?? [];
+  const tuyos = (incluidos ?? []).filter((n) => (p.jugadores ?? []).includes(n));
+  const [tab, setTab] = useState<string>("cinna");
+  const nombre = (abbr: string) => teams[abbr]?.nick ?? abbr;
+  const tabs: { id: string; label: string }[] = [{ id: "cinna", label: "Lo de Cinna" }];
+  for (const T of [away, home]) if (gusto.some((g) => g.enfoque === `con_${T}`)) tabs.push({ id: `con_${T}`, label: `Con ${nombre(T)}` });
+  if (gusto.some((g) => g.enfoque === "los_dos")) tabs.push({ id: "los_dos", label: "Los dos" });
+  if (gusto.some((g) => g.enfoque === "jugadores")) tabs.push({ id: "jugadores", label: "Sólo jugadores" });
+  if (gusto.some((g) => g.situacion)) tabs.push({ id: "situaciones", label: "Situaciones" });
+  if (gusto.some((g) => g.enfoque === "tuyos")) tabs.push({ id: "tuyos", label: "Con tus jugadores" });
+  const activo = tabs.some((t) => t.id === tab) ? tab : "cinna";
+  const elegidos = activo === "situaciones" ? gusto.filter((g) => g.situacion) : gusto.filter((g) => g.enfoque === activo);
   return (
     <section className="space-y-4">
       {!solo && (
@@ -269,11 +287,52 @@ function PartidoArmados({ p, solo }: { p: PartidoArmado; solo: boolean }) {
         </div>
       ))}
       {(p.hasta_donde ?? []).length > 0 && <HastaDonde lista={p.hasta_donde!} />}
-      {p.parlays.length ? (
+      {gusto.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-mute">¿Cómo lo quieres jugar?</div>
+          <div className="-mx-1 overflow-x-auto px-1 pb-1">
+            <div className="inline-flex gap-1 rounded-2xl border border-line bg-s2 p-1">
+              {tabs.map((t) => (
+                <button key={t.id} onClick={() => setTab(t.id)}
+                  className={clsx("whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-semibold transition-colors",
+                    activo === t.id ? "bg-s1 text-ink shadow-[0_1px_0_var(--border)]" : "text-ink2 hover:text-ink")}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onIncluir && (p.jugadores ?? []).length > 0 && (
+            <PonJugadores jugadores={p.jugadores!} elegidos={tuyos} onToggle={(n) => { onIncluir(n); setTab("tuyos"); }} />
+          )}
+        </div>
+      )}
+      {activo === "cinna" ? (p.parlays.length ? (
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {p.parlays.map((pz) => <ConOpciones key={pz.perfil} pz={pz} />)}
         </div>
-      ) : <Empty>Sin parlays que cumplan los filtros en este partido.</Empty>}
+      ) : <Empty>Sin parlays que cumplan los filtros en este partido.</Empty>) : (
+        <div className="space-y-3">
+          {activo !== "situaciones" && elegidos[0] && <p className="max-w-3xl text-sm text-ink2">{elegidos[0].desc}</p>}
+          {activo === "situaciones" && (
+            <p className="max-w-3xl text-sm text-ink2">
+              Si crees que el partido va a ir de cierta forma, esto es lo que más sube en esa situación. La probabilidad grande es
+              la de siempre (pase lo que pase); abajo dice cuánto sale si de verdad pasa.
+            </p>
+          )}
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {elegidos.flatMap((g) => g.parlays.map((pz, k) => (
+              <div key={`${g.enfoque}${k}`} className="space-y-1.5">
+                <div className="pl-1 text-[11px] font-semibold text-mute">
+                  {g.situacion && pz.situacion
+                    ? <>Pasa en {pct(pz.situacion.pasa)} de las simulaciones · si pasa, sale <b className="text-ink">{pct(pz.situacion.prob_si_pasa)}</b></>
+                    : k === 0 ? "La más probable" : "La que paga más"}
+                </div>
+                <ParlayCard pz={pz} />
+              </div>
+            )))}
+          </div>
+        </div>
+      )}
       <button onClick={() => setPlan((x) => !x)}
         className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-ink2 hover:bg-s2 hover:text-ink">
         <CaretDown size={14} className={clsx("transition-transform", plan && "rotate-180")} /> Plan de juego y patas descartadas
@@ -300,6 +359,28 @@ function PartidoArmados({ p, solo }: { p: PartidoArmado; solo: boolean }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** «Pon a tus jugadores»: hasta 3; arma «Con tus jugadores» con lo que mejor combina con ellos. */
+function PonJugadores({ jugadores, elegidos, onToggle }: { jugadores: string[]; elegidos: string[]; onToggle: (n: string) => void }) {
+  const [abierto, setAbierto] = useState(elegidos.length > 0);
+  return (
+    <div className="text-xs">
+      <button onClick={() => setAbierto((x) => !x)} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+        <CaretDown size={12} className={clsx("transition-transform", abierto && "rotate-180")} />
+        {elegidos.length ? `Tus jugadores: ${elegidos.join(", ")}` : "Pon a tus jugadores (hasta 3)"}
+      </button>
+      {abierto && (
+        <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+          {jugadores.map((n) => (
+            <button key={n} onClick={() => onToggle(n)}
+              className={clsx("rounded-full border px-2.5 py-0.5", elegidos.includes(n)
+                ? "border-accent bg-accent text-on-accent" : "border-line text-ink2 hover:text-ink")}>{n}</button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

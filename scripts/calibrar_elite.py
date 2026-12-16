@@ -55,7 +55,7 @@ def _backtest() -> pd.DataFrame:
         eh, wh, sh, _ = BT._side_ev(te, te["p_heur"].values)
         eb, _, sb, _ = BT._side_ev(te, pb)
         rows.append(pd.DataFrame({"season": te["season"], "week": te["week"], "stat": te["stat"], "eh": eh, "eb": eb,
-                                  "same": sh == sb, "win": wh,
+                                  "same": sh == sb, "win": wh, "side": sh,
                                   "ph": np.where(sh == "over", te["p_heur"], 1 - te["p_heur"]),
                                   "pm": np.where(sh == "over", te["p_mkt"], 1 - te["p_mkt"]), "src": "backtest"}))
     return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
@@ -63,7 +63,7 @@ def _backtest() -> pd.DataFrame:
 
 def _live(season: int) -> pd.DataFrame:
     g = pd.DataFrame(db.query(
-        "SELECT market, side, mu, mu_model, market_line, prob_market, result, week FROM graded "
+        "SELECT market, side, mu, mu_model, market_line, prob_market, result, week FROM graded_unico "
         "WHERE season=:s AND result IN ('win','loss') AND pick_id LIKE '%|ou|%' "
         "AND prob_market IS NOT NULL AND market_line IS NOT NULL", s=season))
     if g.empty:
@@ -85,7 +85,8 @@ def _live(season: int) -> pd.DataFrame:
         eb = max((ev(sel, "over"), "over"), (ev(sel, "under"), "under"))
         out.append({"season": season, "week": r.week, "stat": r.market, "eh": eh[0], "eb": eb[0],
                     "ph": p_ov if r.side == "over" else 1 - p_ov,
-                    "same": eh[1] == eb[1] == r.side, "win": r.result == "win", "pm": r.prob_market, "src": "vivo"})
+                    "same": eh[1] == eb[1] == r.side, "win": r.result == "win", "pm": r.prob_market, "src": "vivo",
+                    "side": r.side})
     return pd.DataFrame(out)
 
 
@@ -98,16 +99,33 @@ def _delta(d: pd.DataFrame) -> float:
     return float(minimize_scalar(nll, bounds=(-1, 1), method="bounded").x)
 
 
-def _fit(d: pd.DataFrame) -> tuple[float, float]:
-    """delta y beta de logit(p) = z + delta + beta·(logit(Cinna) − z)."""
+GRUPOS = ["acarreos", "recepciones", "yds_rec", "yds_tierra", "pase"]
+K_GRUPO = 200.0      # encoge el ajuste de cada tipo de pata hacia 0 (como si hubiera 200 picks "neutrales")
+
+
+def _fit(d: pd.DataFrame, grupos: bool = False) -> tuple[float, float] | tuple[float, float, dict]:
+    """delta y beta de logit(p) = z + delta + beta·(logit(Cinna) − z) [+ ajuste por tipo de pata, encogido].
+    Por tipo de pata, deja-una-temporada-fuera 2024-26: logloss igual o mejor en las 3 (mejora chica pero ordena
+    mejor: acarreos ~61% real, yardas de recepción ~55%)."""
     z, y = _logit(d["pm"].values), d["win"].values.astype(float)
     g = _logit(d["ph"].values) - z
+    gr = d["stat"].map(ME.grupo_elite).values
+    G = [x for x in GRUPOS if (gr == x).any()] if grupos else []
 
     def nll(th):
-        p = np.clip(1 / (1 + np.exp(-(z + th[0] + th[1] * g))), 1e-6, 1 - 1e-6)
-        return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
-    th = minimize(nll, np.array([0.1, 0.5]), method="Nelder-Mead").x
-    return float(th[0]), float(np.clip(th[1], 0.0, 1.0))
+        off = sum(th[2 + i] * (gr == x) for i, x in enumerate(G)) if G else 0.0
+        p = np.clip(1 / (1 + np.exp(-(z + th[0] + th[1] * g + off))), 1e-6, 1 - 1e-6)
+        return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)) + K_GRUPO * float(np.sum(np.asarray(th[2:]) ** 2)) / len(d)
+    th = minimize(nll, np.r_[0.1, 0.5, np.zeros(len(G))], method="Powell").x
+    if not grupos:
+        return float(th[0]), float(np.clip(th[1], 0.0, 1.0))
+    return float(th[0]), float(np.clip(th[1], 0.0, 1.0)), {x: round(float(th[2 + i]), 4) for i, x in enumerate(G)}
+
+
+def _pred(d: pd.DataFrame, dl: float, be: float, gr: dict) -> np.ndarray:
+    z = _logit(d["pm"].values)
+    off = d["stat"].map(lambda s: gr.get(ME.grupo_elite(s), 0.0)).values
+    return 1 / (1 + np.exp(-(z + dl + be * (_logit(d["ph"].values) - z) + off)))
 
 
 def _rec(d: pd.DataFrame) -> dict:
@@ -124,19 +142,35 @@ def main() -> dict:
     al = al[al["same"]].copy()
     al["mn"] = np.minimum(al["eh"], al["eb"])
     el = al[al["mn"] >= ME.ELITE_EV].copy()
-    el["tier"] = np.where(el["mn"] >= ME.SUPER_EV, "super", "elite_solo")
-    ok = el[el["pm"] >= ME.MIN_MKT_SIDE]
+    bloq = np.array([ME.elite_bloqueada(s, x) for s, x in zip(el["stat"], el["side"])], bool)
+    ok = el[(el["pm"] >= ME.MIN_MKT_SIDE) & ~bloq].copy()
     fit = ok[ok["season"] >= MIN_SEASON_FIT]
-    dl, be = _fit(fit)
+    dl, be, gr = _fit(fit, grupos=True)
+    # Súper élite = probabilidad ajustada ≥ SUPER_PROB; el récord de cada nivel sale de predecir cada temporada con
+    # el ajuste hecho SIN ella (si no, la regla se mide con los mismos datos que la definen)
+    ok["p_loso"] = np.nan
+    for s in ok["season"].unique():
+        tr = fit[fit["season"] != s]
+        d_, b_, g_ = _fit(tr, grupos=True)
+        m = ok["season"] == s
+        ok.loc[m, "p_loso"] = _pred(ok[m], d_, b_, g_)
+    sp = ME.SUPER_PROB
+    ok["tier"] = np.where(ok["p_loso"] >= sp, "super", "elite_solo")
+    fit = ok[ok["season"] >= MIN_SEASON_FIT]
     out = {"built": iso(now_utc()), "min_mkt_side": ME.MIN_MKT_SIDE, "temporadas_ajuste": f"{MIN_SEASON_FIT}-{cur}",
-           "nota": "logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)); récord deja-una-fuera + en vivo.",
-           "ajuste": {"delta": round(dl, 4), "beta": round(be, 4), "n": int(len(fit))},
+           "nota": "logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)) + ajuste por tipo de pata; "
+                   "récord deja-una-fuera + en vivo, una versión por apuesta.",
+           "ajuste": {"delta": round(dl, 4), "beta": round(be, 4), "grupos": gr, "n": int(len(fit))},
+           "super_prob": sp,
            "niveles": {}, "por_temporada": {}, "quitadas_mercado_en_contra": _rec(el[el["pm"] < ME.MIN_MKT_SIDE]),
+           "bloqueadas_menos_pase": _rec(el[bloq & (el["pm"] >= ME.MIN_MKT_SIDE)]),
+           "por_tipo": {x: _rec(fit[fit["stat"].map(ME.grupo_elite) == x]) for x in GRUPOS},
            "elite_antes_del_filtro": _rec(el), "elite": _rec(ok)}
     for t in ("elite_solo", "super"):
         d = fit[fit["tier"] == t]
         if len(d) >= 200:
-            out["niveles"][t] = {"delta": round(_delta(d), 4), **_rec(d), "pm_medio": float(d["pm"].mean())}
+            out["niveles"][t] = {"delta": round(_delta(d), 4), **_rec(d), "pm_medio": float(d["pm"].mean()),
+                                 "decia": float(d["p_loso"].mean())}
     d = fit
     out["niveles"]["elite"] = {"delta": round(_delta(d), 4), **_rec(d), "pm_medio": float(d["pm"].mean())}
     for s, g in ok.groupby("season"):
@@ -144,7 +178,8 @@ def main() -> dict:
                                              "fuente": "+".join(sorted(g["src"].unique()))}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     ME.reset()
-    print(json.dumps({k: out[k] for k in ("ajuste", "niveles", "quitadas_mercado_en_contra", "elite_antes_del_filtro", "elite")},
+    print(json.dumps({k: out[k] for k in ("ajuste", "niveles", "quitadas_mercado_en_contra", "bloqueadas_menos_pase",
+                                          "por_tipo", "por_temporada", "elite")},
                      ensure_ascii=False, indent=1))
     return out
 

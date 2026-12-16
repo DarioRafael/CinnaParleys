@@ -1435,6 +1435,14 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                         if ou_meta.get("elite") and pm_side_ < ME.MIN_MKT_SIDE:
                             ou_meta.update({"elite": False, "super": False,
                                             "mercado_en_contra": f"la casa le da {pm_side_:.0%} a este lado"})
+                        # «Menos» de pase del QB: en 4 temporadas las «Élite» así acertaron ~45% → no son Élite
+                        if ou_meta.get("elite") and ME.elite_bloqueada(stat, side):
+                            ou_meta.update({"elite": False, "super": False, "bloqueada": True})
+                        # Súper élite: la probabilidad ya ajustada llega a 58% (acertó más que las Élite en 4 temporadas)
+                        if ou_meta.get("elite"):
+                            pe_ = ME.elite_prob(pm_side_, p_cons_over if side == "over" else 1 - p_cons_over, stat)
+                            if pe_ is not None:
+                                ou_meta["super"] = pe_ >= ME.super_prob()
                         # retroalimentación por categoría: si este tipo de Élite viene perdiendo, no se etiqueta
                         if ou_meta.get("elite"):
                             cat_ = ME.category(stat, side)
@@ -1498,7 +1506,7 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                     if p_mkt_side is not None:
                         # la ventaja élite es un "plus" sobre el mercado, no un % fijo: lo que ese nivel le ha ganado
                         # DE VERDAD al mercado (deja-una-fuera + en vivo, scripts/calibrar_elite.py)
-                        p_side = ME.elite_side_prob(p_mkt_side, p_side, super_elite, p_raw_side)
+                        p_side = ME.elite_side_prob(p_mkt_side, p_side, super_elite, p_raw_side, stat)
                         ev = (p_side * dec_eff - 1) if dec_eff else None
                 tier = PK.classify3(kind, p_side, ev, conf, p_play, disc, elite, super_elite, dec_eff)
                 if elite:
@@ -1517,6 +1525,9 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                     facts.insert(0, f"{'Súper élite' if super_elite else 'Élite'}: Cinna y el meta-modelo coinciden. "
                                     f"Picks así acertaron {hs['hit']:.0%} {vs_mkt}"
                                     f"({hs['n']:,} apuestas reales, {ME.seasons_label()})")
+                elif kind == "ou" and ou_meta.get("bloqueada"):
+                    facts.insert(0, "No es Élite aunque Cinna y el meta-modelo coinciden: los «Menos» de pase del QB "
+                                    "acertaron ~45% en 4 temporadas (el modelo no ve venir los partidos que se abren)")
                 elif kind == "ou" and ou_meta.get("mercado_en_contra"):
                     q_ = ME.elite_calib().get("quitadas_mercado_en_contra") or {}
                     facts.insert(0, f"No es Élite aunque Cinna y el meta-modelo coinciden: {ou_meta['mercado_en_contra']}"
@@ -1784,7 +1795,7 @@ def _house_player(stat, m, cons, cands, ou_meta, p_over_at, mu, r, g, gid, pid, 
                 if (L >= cons["line"]) if sd == "under" else (L <= cons["line"]):
                     elite, super_ = True, bool(ou_meta.get("super"))
                     if pms is not None:
-                        ps = ME.elite_side_prob(pms, ps, super_, float(praw))     # praw ya es del lado
+                        ps = ME.elite_side_prob(pms, ps, super_, float(praw), stat)     # praw ya es del lado
             dec = MK.am_to_dec(odds_)
             ev = ps * dec - 1 if dec else None
             if kind_h == "alt":

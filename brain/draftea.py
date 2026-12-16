@@ -188,7 +188,7 @@ def evaluate(r: dict) -> dict:
                 if (line >= mline) if side == "under" else (line <= mline):
                     elite = "súper élite" if d.get("super_elite") else "élite"
                     pms = mpo if side == "over" else 1 - mpo
-                    p_side = ME.elite_side_prob(pms, p_side, bool(d.get("super_elite")), p_side_raw)
+                    p_side = ME.elite_side_prob(pms, p_side, bool(d.get("super_elite")), p_side_raw, stat)
                 break
         if near and elite is None:
             # Sin Élite el cerebro se pasa de confiado cuando no coincide con el mercado: en 2024-26 las Más/Menos con

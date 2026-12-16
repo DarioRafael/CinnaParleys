@@ -1,53 +1,63 @@
 {
- "built": "2026-12-10T03:35:28Z",
+ "built": "2026-12-16T06:50:12Z",
  "min_mkt_side": 0.45,
  "temporadas_ajuste": "2024-2026",
- "nota": "logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)); récord deja-una-fuera + en vivo.",
+ "nota": "logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)) + ajuste por tipo de pata; récord deja-una-fuera + en vivo, una versión por apuesta.",
  "ajuste": {
-  "delta": 0.0701,
-  "beta": 0.5604,
-  "n": 4554
+  "delta": 0.0917,
+  "beta": 0.5498,
+  "grupos": {
+   "acarreos": 0.0487,
+   "recepciones": -0.0029,
+   "yds_rec": -0.0372,
+   "yds_tierra": -0.0156,
+   "pase": -0.0048
+  },
+  "n": 2943
  },
+ "super_prob": 0.58,
  "niveles": {
   "elite_solo": {
-   "delta": 0.2137,
-   "n": 2283,
-   "hit": 0.5606657906263688,
-   "pm_medio": 0.5077342551477038
+   "delta": 0.2164,
+   "n": 1879,
+   "hit": 0.5492283129324108,
+   "pm_medio": 0.4953395402790851,
+   "decia": 0.5526022957293334
   },
   "super": {
-   "delta": 0.2764,
-   "n": 2271,
-   "hit": 0.5759577278731837,
-   "pm_medio": 0.5076645061649159
+   "delta": 0.3363,
+   "n": 1064,
+   "hit": 0.6165413533834586,
+   "pm_medio": 0.5351288860314963,
+   "decia": 0.6181901969961121
   },
   "elite": {
-   "delta": 0.2449,
-   "n": 4554,
-   "hit": 0.5682916117698726,
-   "pm_medio": 0.5076994725522028
+   "delta": 0.2586,
+   "n": 2943,
+   "hit": 0.5735643900781515,
+   "pm_medio": 0.509724815128071
   }
  },
  "por_temporada": {
   "2023": {
    "elite": {
-    "n": 3268,
-    "hit": 0.5293757649938801
+    "n": 2893,
+    "hit": 0.5378499827169029
    },
    "super": {
-    "n": 2060,
-    "hit": 0.5368932038834952
+    "n": 833,
+    "hit": 0.5726290516206483
    },
    "fuente": "backtest"
   },
   "2024": {
    "elite": {
-    "n": 1050,
-    "hit": 0.560952380952381
+    "n": 1049,
+    "hit": 0.561487130600572
    },
    "super": {
-    "n": 448,
-    "hit": 0.5691964285714286
+    "n": 358,
+    "hit": 0.5921787709497207
    },
    "fuente": "backtest"
   },
@@ -57,33 +67,59 @@
     "hit": 0.6293333333333333
    },
    "super": {
-    "n": 72,
-    "hit": 0.7638888888888888
+    "n": 197,
+    "hit": 0.649746192893401
    },
    "fuente": "backtest"
   },
   "2026": {
    "elite": {
-    "n": 3129,
-    "hit": 0.5634387983381272
+    "n": 1519,
+    "hit": 0.5681369321922317
    },
    "super": {
-    "n": 1751,
-    "hit": 0.5699600228440891
+    "n": 509,
+    "hit": 0.6208251473477406
    },
    "fuente": "backtest+vivo"
   }
  },
  "quitadas_mercado_en_contra": {
-  "n": 781,
-  "hit": 0.4033290653008963
+  "n": 775,
+  "hit": 0.4012903225806452
+ },
+ "bloqueadas_menos_pase": {
+  "n": 406,
+  "hit": 0.4630541871921182
+ },
+ "por_tipo": {
+  "acarreos": {
+   "n": 634,
+   "hit": 0.6214511041009464
+  },
+  "recepciones": {
+   "n": 518,
+   "hit": 0.5907335907335908
+  },
+  "yds_rec": {
+   "n": 723,
+   "hit": 0.5366528354080221
+  },
+  "yds_tierra": {
+   "n": 930,
+   "hit": 0.5602150537634408
+  },
+  "pase": {
+   "n": 138,
+   "hit": 0.572463768115942
+  }
  },
  "elite_antes_del_filtro": {
-  "n": 8603,
-  "hit": 0.5385330698593513
+  "n": 7017,
+  "hit": 0.5334188399600969
  },
  "elite": {
-  "n": 7822,
-  "hit": 0.5520327282025057
+  "n": 5836,
+  "hit": 0.5558601782042495
  }
 }

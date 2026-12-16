@@ -324,7 +324,16 @@ def _side_ev(df: pd.DataFrame, p_over: np.ndarray):
 def elite_mask(df: pd.DataFrame, eh, eb, sh, sb) -> np.ndarray:
     """Élite: Cinna y el selector con valor del mismo lado, y el mercado no pone ese lado como claro perdedor."""
     pm_side = np.where(sh == "over", df["p_mkt"].values, 1 - df["p_mkt"].values)
-    return (eh >= ME.ELITE_EV) & (eb >= ME.ELITE_EV) & (sh == sb) & (pm_side >= ME.MIN_MKT_SIDE)
+    bloq = np.array([ME.elite_bloqueada(s, d) for s, d in zip(df["stat"].values, sh)], bool)
+    return (eh >= ME.ELITE_EV) & (eb >= ME.ELITE_EV) & (sh == sb) & (pm_side >= ME.MIN_MKT_SIDE) & ~bloq
+
+
+def super_mask(df: pd.DataFrame, elite, sh, p_heur) -> np.ndarray:
+    """Súper élite: Élite cuya probabilidad ajustada (ME.elite_prob) llega a ME.super_prob()."""
+    pm_side = np.where(sh == "over", df["p_mkt"].values, 1 - df["p_mkt"].values)
+    ph_side = np.where(sh == "over", p_heur, 1 - p_heur)
+    pe = np.array([ME.elite_prob(a, b, s) or 0.0 for a, b, s in zip(pm_side, ph_side, df["stat"].values)])
+    return elite & (pe >= ME.super_prob())
 
 
 def _sel_stats(mask, wins, decs=None) -> dict:
@@ -584,7 +593,7 @@ def run(seasons=(2024, 2025, 2026), rebuild: bool = True) -> dict:
                 eb, wb, sb, _ = _side_ev(t, pb)
                 side_p = np.where(sh == "over", t["p_heur"].values, 1 - t["p_heur"].values)
                 elite = elite_mask(t, eh, eb, sh, sb)
-                super_ = elite & (eh >= ME.SUPER_EV) & (eb >= ME.SUPER_EV)
+                super_ = super_mask(t, elite, sh, t["p_heur"].values)
                 rep[f"seleccion_{label}"] = {
                     "valor": _sel_stats(eh >= 0.03, wh, dh), "elite": _sel_stats(elite, wh, dh),
                     "elite_solo": _sel_stats(elite & ~super_, wh, dh),

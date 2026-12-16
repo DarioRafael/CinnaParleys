@@ -8,7 +8,9 @@ El radar busca dónde la casa se equivoca, con señales que se probaron contra l
              Deja-una-fuera 2023-25: ~58% (1,409; 56/63/56% por temporada).
   elite_ia   Más/Menos Élite al Menos + bajas en su equipo + la IA coincide. ~57% (693) vs 54.6% de las Élite al Menos.
   tocado     receptor o corredor con noticia de lesión / práctica limitada / en duda / conmoción en los 6 días previos
-             que SÍ juega, y Cinna al Menos. 2026 en vivo: ~64% (la casa no descuenta bien al que llega tocado).
+             que SÍ juega, y Cinna al Menos. EN PRUEBA: el ~64% salió de los mismos datos de 2026 con los que se
+             descubrió; en su primera semana real (sem 14) acertó 35% (8/23). Ahora sólo es contexto: no da estrellas
+             ni sube la probabilidad hasta que acierte TOCADO_MIN_HIT con TOCADO_MIN_N casos nuevos (radar_log).
   elite      Élite / Súper élite (récord honesto en elite_calib.json).
 
 Cada señal muestra su récord; la probabilidad del radar es el mejor récord (encogido hacia 50%) de las señales que
@@ -182,7 +184,8 @@ def validar() -> dict:
     d["abs_tot"] = np.where(k == "tgt", d["abs_tgt_tot"], d["abs_car_tot"])
     d["dif"] = [_dif(m, a, u) for m, a, u in zip(d["mu_model"], d["d_ia"], d["u_sh"])]
     pm = np.where(d["side"] == "over", d["p_mkt"], 1 - d["p_mkt"])
-    el = d["same"] & (np.minimum(d["eh"], d["eb"]) >= ME.ELITE_EV) & (pm >= ME.MIN_MKT_SIDE)
+    el = d["same"] & (np.minimum(d["eh"], d["eb"]) >= ME.ELITE_EV) & (pm >= ME.MIN_MKT_SIDE) & \
+        ~np.array([ME.elite_bloqueada(s, x) for s, x in zip(d["stat"], d["side"])], bool)
     bajas = d["abs_tot"] >= ABS_MIN
     thr = float(d.loc[bajas, "dif"].quantile(0.2))
     under = d["p_heur"] < 0.5
@@ -208,7 +211,7 @@ def validar() -> dict:
 def _validar_tocado() -> dict:
     """Noticias de lesión/práctica (6 días antes) de receptores y corredores, Cinna al Menos: Más/Menos en vivo."""
     g = pd.DataFrame(db.query(
-        "SELECT g.game_id, g.player_id, g.market, g.side, g.market_line, g.actual, gm.kickoff, gm.season FROM graded g "
+        "SELECT g.game_id, g.player_id, g.market, g.side, g.market_line, g.actual, gm.kickoff, gm.season FROM graded_unico g "
         "JOIN games gm USING(game_id) WHERE g.pick_id LIKE '%|ou|%' AND g.result IN ('win','loss') "
         "AND g.market_line IS NOT NULL"))
     if g.empty:
@@ -251,6 +254,15 @@ def validacion() -> dict:
     return _cache["v"]
 
 
+TOCADO_MIN_N, TOCADO_MIN_HIT = 60, 0.55
+
+
+def tocado_activa() -> bool:
+    """«Llega tocado» vuelve a contar como señal sólo si acierta en semanas nuevas (récord propio del radar)."""
+    r = (record() or {}).get("tocado") or {}
+    return bool(r.get("n", 0) >= TOCADO_MIN_N and (r.get("acierto") or 0) >= TOCADO_MIN_HIT)
+
+
 def _shrunk(rec: dict | None) -> float | None:
     if not rec or not rec.get("n") or rec.get("hit") is None:
         return None
@@ -281,7 +293,9 @@ def build() -> dict:
     rows = [p for p in rows if int(p["game_id"][5:7]) == wk]
     now = now_utc()
     flags = _news_flags({p["player_id"] for p in rows}, now - timedelta(days=NEWS_DAYS))
-    cands = []
+    t_activa = tocado_activa()
+    t_rec = (record() or {}).get("tocado") or {}
+    cands, en_prueba = [], []
     for p in rows:
         stat, side = p["market"], p["side"]
         a = ab.get(f"{p['game_id']}|{p['player_id']}") or {}
@@ -316,6 +330,16 @@ def build() -> dict:
             contexto.append(f"Noticia de más rol: «{fl['mas'][-1]['titulo']}» (en 2026 apenas +3 pts sobre la casa: sólo contexto)")
         if fl.get("lesion"):
             contexto.append(f"Noticia: «{fl['lesion'][-1]['titulo']}» ({fl['lesion'][-1]['fuente']})")
+        if "tocado" in senales and not t_activa:
+            senales.remove("tocado")
+            contexto.insert(0, "Llega tocado (señal en prueba: en semanas reales va "
+                               + (f"{t_rec['acierto']:.0%} en {t_rec['n']} casos" if t_rec.get("n") else "sin récord")
+                               + "; no sube la probabilidad)")
+            if not senales:            # sólo «tocado»: se guarda aparte para medirla, no se recomienda
+                en_prueba.append({"pick_id": p["pick_id"], "log_id": p.get("log_id"), "game_id": p["game_id"],
+                                  "player_id": p["player_id"], "stat": stat, "lado": side, "titulo": p["title"],
+                                  "prob": float(p["prob"]), "senales": ["tocado"]})
+                continue
         if not senales:
             continue
         recs = {s: (val.get(s) if s != "elite" else (ME.elite_calib().get("niveles") or {}).get(
@@ -361,7 +385,8 @@ def build() -> dict:
         if kk not in best or (c["estrellas"], c["prob"]) > (best[kk]["estrellas"], best[kk]["prob"]):
             best[kk] = c
     ops = sorted(best.values(), key=lambda c: (-c["estrellas"], -c["prob"]))
-    out = {"semana": wk, "actualizado": iso(now), "oportunidades": ops[:40], "beneficiados": _beneficiados(ab, rows, bajas),
+    out = {"semana": wk, "actualizado": iso(now), "oportunidades": ops[:40], "en_prueba": en_prueba,
+           "tocado": {"activa": t_activa, "record": t_rec, "min_n": TOCADO_MIN_N, "min_hit": TOCADO_MIN_HIT}, "beneficiados": _beneficiados(ab, rows, bajas),
            "senales": {s: {"texto": SENAL_TXT[s], "record": val.get(s) if s != "elite" else None} for s in SENAL_TXT},
            "obvio": val.get("obvio_mas"), "record": record(),
            "nota": ("Probabilidad = el mejor récord real (encogido hacia 50%) de las señales que aplican. Lo «obvio» "
@@ -404,18 +429,34 @@ def snapshot() -> int:
     except Exception as e:  # noqa: BLE001
         log.warning("radar: %s", e)
         return 0
-    log_ = db.kv_get("radar_log") or {}
+    log_ = _unico(db.kv_get("radar_log") or {})
     pre = {x["game_id"] for x in db.query("SELECT game_id FROM games WHERE status='pre'")}
     n = 0
-    for o in r.get("oportunidades") or []:
+    for o in (r.get("oportunidades") or []) + (r.get("en_prueba") or []):
         if o["game_id"] not in pre or not o.get("log_id"):
             continue
-        log_[o["pick_id"]] = {"log_id": o["log_id"], "lado": o["lado"], "titulo": o["titulo"], "prob": o["prob"],
-                              "senales": o["senales"], "semana": r.get("semana"), "game_id": o["game_id"],
-                              "at": iso(now_utc())}
+        # una entrada por jugador × mercado × lado: si la línea se mueve se sobrescribe (no se cuenta dos veces)
+        log_[_llave(o["log_id"], o["lado"])] = {"log_id": o["log_id"], "lado": o["lado"], "titulo": o["titulo"],
+                                                "prob": o["prob"], "senales": o["senales"], "semana": r.get("semana"),
+                                                "game_id": o["game_id"], "at": iso(now_utc())}
         n += 1
     db.kv_set("radar_log", log_)
     return n
+
+
+def _llave(log_id: str, lado: str) -> str:
+    gid, pid, stat = log_id.split("|")[:3]
+    return f"{gid}|{pid}|{stat}|{lado}"
+
+
+def _unico(log_: dict) -> dict:
+    """Junta las entradas viejas (una por línea) en una por jugador × mercado × lado: se queda la más reciente."""
+    out: dict = {}
+    for e in log_.values():
+        k = _llave(e["log_id"], e["lado"])
+        if k not in out or (e.get("at") or "") > (out[k].get("at") or ""):
+            out[k] = e
+    return out
 
 
 def grade() -> int:
@@ -435,10 +476,11 @@ def grade() -> int:
 
 def record() -> dict:
     out: dict = {}
-    for e in (db.kv_get("radar_log") or {}).values():
+    for e in _unico(db.kv_get("radar_log") or {}).values():
         if e.get("resultado") not in ("win", "loss"):
             continue
-        for k in ["todas"] + list(e.get("senales") or []):
+        sen = list(e.get("senales") or [])
+        for k in (["todas"] if sen != ["tocado"] else []) + sen:     # «tocado» sola está en prueba: no cuenta en «todas»
             d = out.setdefault(k, {"n": 0, "salieron": 0, "decia": 0.0})
             d["n"] += 1
             d["salieron"] += e["resultado"] == "win"

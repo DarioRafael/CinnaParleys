@@ -20,6 +20,7 @@ type Ben = { game_id: string; equipo: string; volumen: string; total_libre?: num
   absorben: { nombre: string; posicion: string; headshot?: string | null; ia_pts: number; parejo_pts: number; habitual: number }[] };
 type Radar = {
   semana?: number; oportunidades: Op[]; beneficiados: Ben[]; nota?: string;
+  tocado?: { activa: boolean; record?: { n?: number; acierto?: number }; min_n: number; min_hit: number };
   record?: Record<string, { n: number; salieron: number; acierto: number; decia: number }>;
   validacion?: { ia_bajas?: Rec; elite_ia?: Rec; tocado?: Rec; obvio_mas?: Rec; referencia_elite_menos?: Rec;
     absorcion?: { tgt?: { con_bajas?: { mae_proporcional: number; mae_ia: number } }; car?: { con_bajas?: { mae_proporcional: number; mae_ia: number } } } };
@@ -31,7 +32,7 @@ const SEN: Record<string, { label: string; icon: PIcon; tone: Tone; desc: string
   elite_ia: { label: "Élite + IA", icon: Lightning, tone: "miel",
     desc: "Una Más/Menos Élite al Menos, en un equipo con bajas, donde la IA de bajas está de acuerdo." },
   tocado: { label: "Llega tocado", icon: FirstAid, tone: "rosa",
-    desc: "Receptor o corredor con noticia de lesión, práctica limitada o en duda en los últimos 6 días, que sí juega. La casa no lo descuenta lo suficiente." },
+    desc: "Receptor o corredor con noticia de lesión, práctica limitada o en duda en los últimos 6 días, que sí juega. En prueba: el 64% salió de los mismos datos con que se descubrió y en semanas reales no se sostuvo, así que sólo es contexto hasta que acierte en semanas nuevas." },
   elite: { label: "Élite", icon: Sparkle, tone: "canela",
     desc: "Cinna y el meta-modelo (entrenado con apuestas reales) van del mismo lado." },
 };
@@ -114,6 +115,24 @@ export default function RadarPage() {
         {(["ia_bajas", "elite_ia", "tocado"] as const).map((k) => {
           const d = SEN[k];
           const r = v[k];
+          if (k === "tocado") {
+            const t = data?.tocado;
+            return (
+              <div key={k} className="card p-4">
+                <div className="flex items-center gap-2.5">
+                  <IconTile icon={d.icon} tone={d.tone} size={34} iconSize={19} />
+                  <div className="font-display text-[15px] font-bold text-ink">{d.label}</div>
+                  <span className="ml-auto rounded-md bg-s2 px-2 py-0.5 text-[11px] font-semibold text-mute">{t?.activa ? "Activa" : "En prueba"}</span>
+                </div>
+                <div className="mt-2 text-sm">
+                  {t?.record?.n ? <><b className="text-ink">{pct(t.record.acierto)}</b> <span className="text-mute">en {t.record.n} casos reales</span></>
+                    : <span className="text-mute">sin récord todavía</span>}
+                </div>
+                <div className="mt-0.5 text-[11px] text-mute">Vuelve a contar con {t?.min_n ?? 60} casos y {pct(t?.min_hit ?? 0.55)} o más</div>
+                <p className="mt-2 text-[13px] leading-snug text-ink2">{d.desc}</p>
+              </div>
+            );
+          }
           return (
             <div key={k} className="card p-4">
               <div className="flex items-center gap-2.5">
@@ -154,7 +173,7 @@ export default function RadarPage() {
         <div className="-mt-1 mb-3 overflow-x-auto">
           <Segmented value={f} onChange={setF} options={[
             { value: "todas", label: "Todas" }, { value: "ia", label: "IA de bajas" },
-            { value: "tocado", label: "Llega tocado" }, { value: "elite", label: "Élite" },
+            { value: "elite", label: "Élite" },
           ]} />
         </div>
         {isLoading && !data ? <Loading label="Buscando oportunidades…" /> : ops.length === 0 ? (

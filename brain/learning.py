@@ -302,7 +302,7 @@ def update_calibration() -> dict:
 
 # ====================================================================== rendimiento
 def performance() -> dict:
-    rows = pd.DataFrame(db.query("SELECT * FROM graded"))
+    rows = pd.DataFrame(db.query("SELECT * FROM graded_unico"))     # una versión por apuesta (sin líneas repetidas)
     out = {"tiers": [], "markets": [], "weeks": [], "calibration": [], "total": 0}
     if not rows.empty:
         rows = rows[rows["result"] != "void"]

@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  ArrowsLeftRight, CaretDown, ChartBar, CheckCircle, Football, Scales, ShieldCheck, ShieldStar, SlidersHorizontal, Sparkle, Target, Timer,
-  TrendDown, Trophy, WarningCircle, XCircle,
+  ArrowsLeftRight, CaretDown, ChartBar, CheckCircle, Football, Lightning, Scales, ShieldCheck, ShieldStar, SlidersHorizontal, Sparkle,
+  Target, Timer, TrendDown, Trophy, UserCircle, UsersThree, WarningCircle, XCircle,
 } from "@phosphor-icons/react";
 import clsx from "clsx";
 import { useState } from "react";
@@ -22,6 +22,7 @@ export type Pata = {
 export type Parlay = {
   perfil: string; label: string; desc: string; prob_conjunta: number; si_fueran_independientes?: number;
   pago_estimado: number; pago_justo: number | null; precios_reales?: boolean; patas: Pata[];
+  situacion?: { texto: string; pasa: number; prob_si_pasa: number };
 };
 
 export const PERFIL: Record<string, { icon: PIcon; tone: Tone }> = {
@@ -33,6 +34,11 @@ export const PERFIL: Record<string, { icon: PIcon; tone: Tone }> = {
   balanceado: { icon: Scales, tone: "lila" },
   buen_pago: { icon: Sparkle, tone: "rosa" },
   medida: { icon: SlidersHorizontal, tone: "cielo" },
+  gusto_equipo: { icon: Trophy, tone: "miel" },
+  gusto_los_dos: { icon: UsersThree, tone: "lila" },
+  gusto_jugadores: { icon: UserCircle, tone: "cielo" },
+  gusto_tuyos: { icon: UserCircle, tone: "rosa" },
+  gusto_situacion: { icon: Lightning, tone: "canela" },
 };
 export const GRUPO: Record<string, { icon: PIcon; tone: Tone }> = {
   Ganador: { icon: Trophy, tone: "miel" },

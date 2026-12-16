@@ -144,7 +144,7 @@ def _history(riesgo: str) -> dict | None:
 
 def _precaucion() -> dict | None:
     """Modo precaución: si las Élite vienen perdiendo en vivo las últimas semanas, se apuesta la mitad."""
-    rows = db.query("SELECT season, week, result FROM graded WHERE elite IN ('elite','super') AND result IN ('win','loss') "
+    rows = db.query("SELECT season, week, result FROM graded_unico WHERE elite IN ('elite','super') AND result IN ('win','loss') "
                     "ORDER BY season DESC, week DESC")
     if not rows:
         return None
@@ -352,12 +352,16 @@ def alerts() -> list[dict]:
     return sorted(out, key=lambda a: a["at"], reverse=True)[:12]
 
 
-def _leg_result(leg: dict) -> str | None:
-    rows = db.query("SELECT actual FROM graded WHERE game_id=:g AND player_id=:p AND market=:m AND actual IS NOT NULL LIMIT 1",
-                    g=leg["game_id"], p=leg["player_id"], m=leg["market"])
-    if not rows:
-        return None
-    a, L = float(rows[0]["actual"]), float(leg["linea"])
+def _leg_result(leg: dict, box_cache: dict | None = None) -> str | None:
+    """win/loss/push de una pata. Si la pick ya no estaba calificada (p. ej. salió de Élite antes del partido) usa el
+    box score de ESPN; si el partido terminó y el jugador no aparece (no jugó), la casa la anula: cuenta como push."""
+    from .apuestas import _actual
+    a = _actual({"game_id": leg["game_id"], "player_id": leg["player_id"], "stat": leg["market"]},
+                box_cache if box_cache is not None else {})
+    if a is None:
+        g = db.query("SELECT status FROM games WHERE game_id=:g", g=leg["game_id"])
+        return "push" if g and g[0]["status"] == "post" else None
+    L = float(leg["linea"])
     if a == L:
         return "push"
     return "win" if (a > L) == (leg["side"] == "over") else "loss"
@@ -370,7 +374,8 @@ def grade() -> int:
     for key, p in log_.items():
         if not p.get("frozen") or p.get("resultado"):
             continue
-        res = [_leg_result(x) for x in p["legs"]]
+        cache: dict = {}
+        res = [_leg_result(x, cache) for x in p["legs"]]
         if any(r is None for r in res):
             continue                                        # falta algún partido o su calificación
         for x, r in zip(p["legs"], res):

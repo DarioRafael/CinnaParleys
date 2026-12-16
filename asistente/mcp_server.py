@@ -595,7 +595,7 @@ def informe(equipo_o_partido: str) -> dict:
 def radar() -> dict:
     """RADAR DE OPORTUNIDADES: los mejores para apostarle esta semana y POR QUÉ. Junta señales probadas contra líneas
     reales: IA de bajas (cuando faltan compañeros, el «beneficiado» que la casa sobrevalora → Menos, ~58% en 2023-25),
-    Élite + IA (~57%), «llega tocado» (receptor/corredor con noticia de lesión o práctica limitada que sí juega → Menos,
+    Élite + IA (~57%), «llega tocado» EN PRUEBA (sólo contexto hasta que acierte en semanas nuevas; receptor/corredor con noticia de lesión o práctica limitada que sí juega → Menos,
     ~64% en 2026) y Élite/Súper élite. También dice quién se queda con el volumen de los que faltan según la IA
     (contexto: el Más de lo obvio acertó ~49%, la casa ya lo mete). Úsalo cuando pregunten «¿a quién le apuesto?»,
     «¿quién se beneficia de la baja de X?» o «¿qué ves esta semana?». Explica cada pick con sus señales y su récord."""
@@ -1080,7 +1080,7 @@ def mis_apuestas() -> dict:
 
 @server.tool()
 @_con_avisos
-def armados(partido: str = "") -> dict:
+def armados(partido: str = "", con_jugadores: str = "") -> dict:
     """PARLAYS ARMADOS POR PARTIDO (úsalo cuando pida "parlays ya armados", "qué meto en el partido X" o "ármame algo
     de cada partido"): por partido, hasta seis opciones —Seguro, Del partido (ganador o ventaja, puntos, touchdowns y
     goles de campo), Partido cerrado (con «Menos»), Si gana el favorito, Balanceado (Élite de ancla) y Buen pago— con
@@ -1094,16 +1094,33 @@ def armados(partido: str = "") -> dict:
     (35%+) y arriesgado pero posible (15%+)— y en qué guion sube el número alto ("sube a 52% si DAL domina").
     Cuéntala así cuando pregunte "¿puede explotar X?" o "¿hasta cuánto llega?": lo seguro, lo realista y el techo
     con su guion. "Juego grande" = el parlay arriesgado pero posible de ese guion.
-    partido: equipo o id para uno solo; vacío = toda la jornada."""
+    A_TU_GUSTO (cuando diga "me gusta X", "quiero irme con X", "algo con los dos", "sólo jugadores", "si hay
+    tiroteo…", "pon a Fulano"): por partido, opciones Con cada equipo (su ganador o hándicap + lo que sube con eso),
+    Los dos (jugadores de ambos), Sólo jugadores, Situaciones (domina X, cerrado, tiroteo, pocos puntos: cuánto pasa
+    y cuánto sale el parlay SI pasa) y Con tus jugadores. Cada una trae la más probable y la que paga más.
+    partido: equipo o id para uno solo; vacío = toda la jornada.
+    con_jugadores: hasta 3 nombres separados por coma que deben venir en el parlay ("Con tus jugadores")."""
     gid = ""
     if partido:
         code = _team_code(partido.split("@")[-1].split(" vs ")[-1].strip()) or _team_code(partido)
         wk = _get("/api/week")
         gid = next((g["game_id"] for g in wk.get("games") or [] if code and code in (g["home"]["abbr"], g["away"]["abbr"])
                     and g["status"] == "pre"), partido if partido.count("_") >= 3 else "")
-    d = _get("/api/armados", **({"game_id": gid} if gid else {}))
+    q = {"game_id": gid} if gid else {}
+    if con_jugadores.strip():
+        q["incluir"] = con_jugadores
+    d = _get("/api/armados", **q)
     out = []
     for part in d.get("partidos") or []:
+        gusto = []
+        for gr in part.get("a_tu_gusto") or []:
+            for k, pz in enumerate(gr.get("parlays") or []):
+                st = pz.get("situacion")
+                gusto.append(_no_nan({
+                    "opcion": gr["label"] + ("" if st else (" (la más probable)" if k == 0 else " (la que paga más)")),
+                    "resumen": f"sale {_pct(pz['prob_conjunta'])} · paga ~{pz['pago_estimado']}x"
+                               + (f" · esa situación pasa {_pct(st['pasa'])}; si pasa, sale {_pct(st['prob_si_pasa'])}" if st else ""),
+                    "patas": [f"{l['titulo']} — {_pct(l['prob'])}" for l in pz["patas"]]}))
         ps = []
         for pz in part.get("parlays") or []:
             ps.append(_no_nan({
@@ -1117,7 +1134,7 @@ def armados(partido: str = "") -> dict:
                                    "por_que": l.get("porque"), "rol": l.get("rol"), "a_favor": l.get("a_favor") or None,
                                    "en_contra": l.get("en_contra") or None, "se_cae_si": l.get("se_cae_si") or None})
                           for l in pz["patas"]]}))
-        out.append(_no_nan({"partido": part["partido"], "kickoff": part.get("kickoff"), "parlays": ps,
+        out.append(_no_nan({"partido": part["partido"], "kickoff": part.get("kickoff"), "parlays": ps, "a_tu_gusto": gusto or None,
                             "hasta_donde": [e["lectura"] for e in part.get("hasta_donde") or []] or None,
                             "avisos": part.get("avisos") or None, "plan_de_juego": part.get("plan"),
                             "descartadas": [f"{x['titulo']} ({_pct(x['prob'])}): " + "; ".join(x["por_que"])

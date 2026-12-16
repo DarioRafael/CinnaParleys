@@ -26,6 +26,7 @@ from . import escaleras as ES
 from . import guiones as GU
 from . import guiones_hist as GH
 from . import market as MK
+from . import meta as ME
 from .ingest import kalshi as KA
 from .models import joint as JT
 from .models import props as PR
@@ -251,8 +252,23 @@ def _evaluar(p: dict, stat: str, g: dict, ctx: dict, team_players: list[dict], x
             "partido": f"{g['away']} @ {g['home']}", "kickoff": g["kickoff"], "proyeccion": e.get("med"),
             "linea_casa": e.get("market_line"), "a_favor": favor, "en_contra": contra, "racha": racha,
             "sensibilidad": sens, "semaforo": "rojo" if rojo else ("amarillo" if amarillo else "verde"),
-            "fuerza": fuertes_favor - fuertes_contra,
-            "dec": float(ES.est_dec(pr))}
+            "fuerza": fuertes_favor - fuertes_contra, "prob_sim": pr,
+            "dec": float(ES.est_dec(pr))} | _ajusta_color("rojo" if rojo else ("amarillo" if amarillo else "verde"), pr)
+
+
+def _ajusta_color(color: str, pr: float) -> dict:
+    """Cada color del semáforo dice lo que de verdad sale: el amarillo salía ~59% cuando decía ~66%.
+    Se aprende del récord propio (super_log, prob. sin ajustar) y se encoge hacia 0 con pocos casos."""
+    aj = _CAL_COLOR.get("aj")
+    if aj is None:
+        aj = {k: ME.ajuste_por_record(v.get("acierto"), v.get("decia"), v.get("n") or 0)
+              for k, v in record().items() if k in ("verde", "amarillo", "rojo")}
+        _CAL_COLOR["aj"] = aj
+    d = aj.get(color, 0.0)
+    return {"prob": ME.aplica_ajuste(pr, d)} if d else {}
+
+
+_CAL_COLOR: dict = {}
 
 
 def MU_context(opp, role, stat):
@@ -334,6 +350,7 @@ def _se_ayudan(a: dict, b: dict, ctx: dict) -> bool:
 
 def build(semaforo_min: str = "amarillo", n_legs=(3, 4, 5), solo: str | None = None) -> dict:
     """solo: 'qb' (yardas/completos de QB), 'rb', 'receptores' o None (todo)."""
+    _CAL_COLOR.clear()
     games = [g for g in GU._week_games(days=8)]
     if not games:
         return {"error": "No hay partidos por jugar."}
@@ -399,7 +416,8 @@ def build(semaforo_min: str = "amarillo", n_legs=(3, 4, 5), solo: str | None = N
             "en_contra", "racha", "semaforo", "fuerza", "step", "market", "name", "team", "opp")
     return {"semana": wk, "parlays": parlays,
             "patas": [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in l.items() if k in keep} for l in usable[:20]],
-            "descartadas": [{"titulo": l["titulo"], "prob": round(l["prob"], 3), "por_que": l["en_contra"][:3]}
+            "descartadas": [{"titulo": l["titulo"], "prob": round(l["prob"], 3), "prob_sim": round(l.get("prob_sim", l["prob"]), 3),
+                             "por_que": l["en_contra"][:3]}
                             for l in legs if l["semaforo"] == "rojo"][:12],
             "planes": {g["game_id"]: {"partido": f"{g['away']} @ {g['home']}", "plan": planes[g["game_id"]]} for g in games},
             "revisar_antes": revisar[:12], "frescura": GU.frescura(), "record": record(),
@@ -424,7 +442,8 @@ def snapshot() -> int:
         d = db.loads(rr["data"], {})
         ids[d["name"]] = (d["player_id"], d["game_id"])
     n = 0
-    for l in (r.get("patas") or []) + [{"titulo": d["titulo"], "prob": d["prob"], "semaforo": "rojo"} for d in r.get("descartadas") or []]:
+    for l in (r.get("patas") or []) + [{"titulo": d["titulo"], "prob": d["prob"], "prob_sim": d.get("prob_sim"), "semaforo": "rojo"}
+                                       for d in r.get("descartadas") or []]:
         name = l["titulo"].split(":")[0]
         pid, gid = ids.get(name, (None, None))
         if not pid or gid not in pre:
@@ -434,7 +453,8 @@ def snapshot() -> int:
         if not m or not stat:
             continue
         log_[f"{gid}|{pid}|{stat}|{m.group(1)}"] = {"titulo": l["titulo"], "game_id": gid, "player_id": pid, "stat": stat,
-                                                   "x": int(m.group(1)), "prob": l["prob"], "semaforo": l["semaforo"],
+                                                   "x": int(m.group(1)), "prob": l.get("prob_sim") or l["prob"],
+                                                   "prob_ajustada": l["prob"], "semaforo": l["semaforo"],
                                                    "semana": r.get("semana"), "at": iso(now_utc())}
         n += 1
     for p_ in r.get("parlays") or []:

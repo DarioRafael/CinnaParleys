@@ -4,7 +4,8 @@ con el porqué de cada pata. También combina varios partidos en un solo parlay 
 Cada pata es algo que ya mostró ventaja o calibración en datos reales:
   - escalones X+ de la casa (los de tus capturas de Playdoit/Draftea si los escaneaste, si no los de Playdoit o su
     patrón): 88% dicho → 88% real en ~93 mil escalones 2025-26;
-  - la Más/Menos Élite del partido (una sola: regla de Draftea): ~56% real; Súper élite ~57-58% (2024-26 con 2026 en vivo).
+  - la Más/Menos Élite del partido (una sola: regla de Draftea): ~55% real; Súper élite ~62% (probabilidad
+    ajustada ≥58%; 2024-26 con 2026 en vivo).
   - mercados del partido (ganador, ventaja, puntos, puntos por equipo, touchdowns, goles de campo, 1ª mitad):
     probabilidad validada fuera de muestra con 2,068 partidos (brain/anotaciones.py); los goles de campo son «casi azar»
     (probabilidad de liga, sin ventaja) y se dice así en la pata.
@@ -415,13 +416,24 @@ def _buscar(pool, ks, ctx, **kw) -> tuple[float, tuple] | None:
     return (r[0][2], r[0][3]) if r else None
 
 
+_AJ: dict = {}        # perfil → corrimiento (logit) aprendido de su récord real; se llena en build()
+
+
+def _ajustes() -> dict:
+    """Lo que cada perfil dijo contra lo que salió (armados_log, la prob. de la simulación sin ajustar)."""
+    return {k: ME.ajuste_por_record(v.get("acierto"), v.get("decia"), v.get("n") or 0) for k, v in record().items()}
+
+
 def _salida(perfil: str, pj: float, combo: tuple, label: str | None = None, desc: str | None = None) -> dict:
     pago = float(np.prod([l["dec"] for l in combo]))
+    pj_sim = pj
+    base = perfil if perfil in _AJ else ("guion" if perfil.startswith("guion") else perfil)
+    pj = ME.aplica_ajuste(pj, _AJ.get(base, 0.0))     # p. ej. «Seguro» salía 68% cuando decía 53%
     keep = ("titulo", "tipo", "prob", "p_kalshi", "fuente_minimo", "proyeccion", "porque", "rol", "a_favor", "en_contra",
             "se_cae_si", "semaforo", "colchon", "dec", "precio_real", "name", "team", "step", "line", "side", "market",
             "player_id", "game_id", "super", "headshot", "grupo", "veredicto", "kind", "partido")
     return {"perfil": perfil, "label": label or PERFILES[perfil]["label"], "desc": desc or PERFILES[perfil]["desc"],
-            "prob_conjunta": round(pj, 3), "si_fueran_independientes": round(float(np.prod([l["prob"] for l in combo])), 3),
+            "prob_conjunta": round(pj, 3), "prob_simulacion": round(pj_sim, 3), "si_fueran_independientes": round(float(np.prod([l["prob"] for l in combo])), 3),
             "pago_estimado": round(pago, 2), "pago_justo": round(1 / pj, 2) if pj else None,
             "precios_reales": all(l.get("precio_real") for l in combo),
             "patas": [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in l.items() if k in keep} for l in combo]}
@@ -460,6 +472,157 @@ def _quita(lista: list[dict], excluir: set[str]) -> list[dict]:
     if not excluir:
         return lista
     return [l for l in lista if not (l.get("name") and l["name"].lower() in excluir)]
+
+
+# ====================================================================== a tu gusto
+# El usuario lo pidió así (2026-12-16): «me gusta 49ers y juega vs Chiefs: que haya opciones para irme con 49ers, con
+# Chiefs, o con los dos; que pueda poner jugadores; que vengan situaciones del partido». Usa las mismas patas y la
+# misma simulación de los armados (sus probabilidades ya traen el ajuste por récord) y lleva su propio récord.
+GUSTO = {
+    "equipo": "Con {T}: {T} gana o se acerca, y lo que en la simulación sube junto con eso (sus jugadores arriba, el rival abajo).",
+    "los_dos": "Los dos equipos producen: jugadores de {A} y de {H} juntos, con puntos del partido si ayudan.",
+    "jugadores": "Sólo jugadores, sin mercados del partido.",
+    "tuyos": "Con los jugadores que pusiste, y lo que mejor combina con ellos.",
+}
+
+
+def _escenarios(g: dict, ctx: dict) -> list[tuple[str, str, np.ndarray]]:
+    J = ctx["J"].get(g["game_id"])
+    if J is None:
+        return []
+    H, A = g["home"], g["away"]
+    m = J["sim"]["margin"].astype(float)
+    t = J["sim"]["total"].astype(float)
+    alto, bajo = float(np.quantile(t, 0.8)), float(np.quantile(t, 0.2))
+    return [(f"domina_{H}", f"{H} domina (gana por 10+)", m >= 10),
+            (f"domina_{A}", f"{A} domina (gana por 10+)", m <= -10),
+            ("cerrado", "Partido cerrado (7 puntos o menos)", np.abs(m) <= 7),
+            ("tiroteo", f"Tiroteo ({alto:.0f}+ puntos entre los dos)", t >= alto),
+            ("pocos", f"Pocos puntos ({bajo:.0f} o menos entre los dos)", t <= bajo)]
+
+
+def _hits(l: dict, ctx: dict) -> np.ndarray | None:
+    key = f"{l['game_id']}|{l['titulo']}"
+    h = ctx["H"].get(key)
+    if h is None:
+        J = ctx["J"].get(l["game_id"])
+        h = JT.hits(J, ctx["dist"], {**l, "pick_id": l["titulo"]}, l["prob"]) if J is not None else None
+        ctx["H"][key] = h
+    return h
+
+
+def _situacion(pool: list[dict], mask: np.ndarray, ctx: dict, req=None) -> list:
+    """Las patas que más suben si pasa esa situación; se ordena por lo que sale SI pasa × lo que paga.
+    prob_conjunta = lo que sale en todas las simulaciones (lo honesto); prob_si_pasa = sólo en esa situación."""
+    pc = []
+    for l in pool:
+        h = _hits(l, ctx)
+        if h is None:
+            continue
+        p_si = float(h[mask].mean())
+        if p_si >= max(0.6, l["prob"] + 0.05):
+            pc.append((p_si, l, h))
+    pc.sort(key=lambda x: -x[0])
+    pc = pc[:14]
+    res = []
+    for k in (3, 2):
+        for combo in itertools.combinations(pc, k):
+            legs = tuple(x[1] for x in combo)
+            if not _valido(legs) or (req and not req(legs)):
+                continue
+            pago = float(np.prod([l["dec"] for l in legs]))
+            if pago < 2.5:
+                continue
+            hh = combo[0][2].copy()
+            for x in combo[1:]:
+                hh &= x[2]
+            p_si, pj = float(hh[mask].mean()), float(hh.mean())
+            if pj < 0.08:
+                continue
+            res.append((p_si * pago, pago, pj, legs, p_si))
+        if res:
+            break
+    res.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return res
+
+
+def a_tu_gusto(g: dict, ctx: dict, escalones: list, elite: list, partido: list, incluir: set[str]) -> list[dict]:
+    H, A = g["home"], g["away"]
+    usables = [l for l in escalones if l["semaforo"] != "rojo" and 0.55 <= l["prob"] <= 0.95]
+    jug = sorted(usables + [l for l in elite if l["prob"] >= 0.55], key=lambda l: -l["prob"])
+    pz = sorted([l for l in partido if 0.5 <= l["prob"] <= 0.93], key=lambda l: -l["prob"])
+    tuyos = (lambda c: {(l.get("name") or "").lower() for l in c} >= incluir) if incluir else None
+    grupos: list[dict] = []
+    usados: set = set()
+
+    def grupo(clave, label, desc, opciones, extra=None):
+        if not opciones:
+            return
+        tipo = "equipo" if clave.startswith("con_") else clave
+        ps = []
+        for pj, combo in opciones:
+            usados.add(_firma(combo))
+            ps.append(_salida(f"gusto_{tipo}", pj, combo, label, desc))
+        grupos.append({"enfoque": clave, "label": label, "desc": desc, "parlays": ps, **(extra or {})})
+
+    def dos(res_prob, res_pago):
+        """Dos opciones: la más probable y la que paga más (sin repetir el mismo parlay)."""
+        out = _opciones(res_prob, n=1)
+        for pj, c in _opciones(res_pago, n=3):
+            if all(_firma(c) != _firma(x) for _, x in out):
+                out.append((pj, c))
+                break
+        return out
+
+    # ---- con cada equipo: su ganador o su hándicap como ancla + lo que sube con eso
+    for T, opp in ((A, H), (H, A)):
+        anclas = sorted([l for l in pz if l["market"] in ("ml", "spread") and l.get("team") == T and 0.35 <= l["prob"] <= 0.9],
+                        key=lambda l: (l["market"] != "ml", -l["prob"]))
+        if not anclas:
+            continue
+        an = anclas[0]
+        junto = [l for l in jug + pz if l is not an and _clave(l) != _clave(an)
+                 and not (l["market"] in ("ml", "spread") and l.get("team") == opp) and _lift(an, l, ctx) >= 1.02]
+        junto.sort(key=lambda l: -(l["prob"] * _lift(an, l, ctx)))
+        kw = dict(ancla=an, usados=usados, req=tuyos, max_phi=0.6, max_pool=18)
+        grupo(f"con_{T}", f"Con {T}", GUSTO["equipo"].format(T=T),
+              dos(_todas(junto, (2,), ctx, pago_min=2.5, **kw), _todas(junto, (2, 3), ctx, pago_min=4.5, modo="valor", minimo=0.1, **kw)))
+    # ---- los dos: jugadores de los dos equipos (y puntos del partido si suben con ellos)
+    pool2 = jug[:16] + [l for l in pz if l["market"] in ("total", "team_total") and l["side"] == "over"][:4]
+
+    def ambos(c):
+        eq = {l.get("team") for l in c if l.get("player_id")}
+        return {A, H} <= eq and (tuyos(c) if tuyos else True)
+    grupo("los_dos", "Los dos", GUSTO["los_dos"].format(A=A, H=H),
+          dos(_todas(pool2, (3,), ctx, pago_min=2.5, req=ambos, usados=usados, max_pool=20),
+              _todas(pool2, (3, 4), ctx, pago_min=4.5, modo="valor", minimo=0.08, req=ambos, usados=usados, max_pool=20)))
+    # ---- sólo jugadores
+    grupo("jugadores", "Sólo jugadores", GUSTO["jugadores"],
+          dos(_todas(jug, (3,), ctx, pago_min=2.2, req=tuyos, usados=usados, max_pool=20),
+              _todas(jug, (3, 4), ctx, pago_min=4.5, modo="valor", minimo=0.08, req=tuyos, usados=usados, max_pool=20)))
+    # ---- con tus jugadores (lo que mejor combina con ellos)
+    if incluir:
+        grupo("tuyos", "Con tus jugadores", GUSTO["tuyos"],
+              dos(_todas(jug + pz, (3,), ctx, pago_min=2.2, req=tuyos, usados=usados, max_pool=26),
+                  _todas(jug + pz, (3, 4), ctx, pago_min=4.5, modo="valor", minimo=0.06, req=tuyos, usados=usados, max_pool=26)))
+    # ---- situaciones del partido: qué apostar SI crees que pasa algo
+    pool_s = jug[:20] + pz[:14]
+    for clave, texto, mask in _escenarios(g, ctx):
+        pasa = float(mask.mean())
+        if pasa < 0.08:
+            continue
+        res = _situacion(pool_s, mask, ctx, req=tuyos)
+        if not res:
+            continue
+        _, pago, pj, legs, p_si = res[0]
+        if p_si < 0.5:
+            continue                     # ni en esa situación sale la mitad de las veces: no se propone
+        s_ = _salida("gusto_situacion", pj, legs, texto,
+                     f"Si crees que va a pasar esto: lo que más sube en esa situación. Pasa en {pasa:.0%} de las "
+                     f"simulaciones; si pasa, este parlay sale {p_si:.0%}.")
+        s_["situacion"] = {"texto": texto, "pasa": round(pasa, 3), "prob_si_pasa": round(p_si, 3)}
+        grupos.append({"enfoque": f"sit_{clave}", "label": texto, "desc": s_["desc"], "situacion": True, "parlays": [s_]})
+    return grupos
 
 
 def armar_partido(g: dict, ctx: dict, prefs: dict | None = None) -> dict:
@@ -566,7 +729,15 @@ def armar_partido(g: dict, ctx: dict, prefs: dict | None = None) -> dict:
         avisos.append("No encontré un armado que cumpla exactamente lo que pediste en este partido (prueba con menos patas o "
                       "menos pago).")
     jugadores = sorted({l["name"] for l in escalones + elite if l.get("name")})
-    return {"game_id": g["game_id"], "partido": f"{g['away']} @ {g['home']}", "kickoff": g["kickoff"],
+    incluir = {x.lower() for x in prefs.get("incluir") or []}
+    try:
+        gusto = a_tu_gusto(g, ctx, _quita(escalones, excluir), _quita(elite, excluir), partido, incluir)
+    except Exception as e:  # noqa: BLE001
+        log.warning("a tu gusto %s: %s", g["game_id"], e)
+        gusto = []
+    if incluir and not any(x["enfoque"] == "tuyos" for x in gusto):
+        avisos.append("No encontré un parlay con todos los jugadores que pusiste (prueba con menos jugadores).")
+    return {"game_id": g["game_id"], "a_tu_gusto": gusto, "partido": f"{g['away']} @ {g['home']}", "kickoff": g["kickoff"],
             "home": g["home"], "away": g["away"], "plan": SP.plan_de_juego(g, ctx), "parlays": out,
             "descartadas": descartadas, "avisos": avisos, "n_patas_revisadas": len(escalones) + len(elite) + len(partido),
             "jugadores": jugadores,
@@ -686,6 +857,9 @@ def build(game_id: str | None = None, prefs: dict | None = None) -> dict:
     if not games:
         return {"partidos": [], "error": "No hay partidos por jugar."}
     ctx = _ctx_semana(todos)
+    _AJ.clear()
+    _AJ.update(_ajustes())
+    SP._CAL_COLOR.clear()
     partidos = []
     antes = db.kv_get("armados_antes") or {}
     for g in games:
@@ -793,11 +967,17 @@ def snapshot() -> int:
     for part in r.get("partidos") or []:
         if part["game_id"] not in pre:
             continue
-        for pz in part["parlays"]:
+        todos = [(pz["perfil"], pz) for pz in part["parlays"]]
+        for gr in part.get("a_tu_gusto") or []:          # a tu gusto: el principal de cada enfoque (equipo, los dos, …)
+            if gr.get("enfoque") != "tuyos" and gr.get("parlays"):
+                todos.append((f"gusto|{gr['enfoque']}", gr["parlays"][0]))
+        for clave, pz in todos:
             patas = [{k: l.get(k) for k in ("titulo", "tipo", "player_id", "game_id", "market", "step", "line", "side", "prob",
                                             "team")} for l in pz["patas"]]
-            log_[f"{part['game_id']}|{pz['perfil']}"] = {"game_id": part["game_id"], "perfil": pz["perfil"],
-                                                        "partido": part["partido"], "prob": pz["prob_conjunta"],
+            log_[f"{part['game_id']}|{clave}"] = {"game_id": part["game_id"], "perfil": pz["perfil"],
+                                                        "partido": part["partido"],
+                                                        "prob": pz.get("prob_simulacion", pz["prob_conjunta"]),
+                                                        "prob_ajustada": pz["prob_conjunta"],
                                                         "pago": pz["pago_estimado"], "patas": patas, "at": iso(now_utc())}
             n += 1
     db.kv_set("armados_log", log_)

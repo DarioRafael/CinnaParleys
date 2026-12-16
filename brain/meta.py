@@ -19,6 +19,24 @@ _cache: dict = {}
 # darle a ese lado al menos 45%: cuando la casa lo pone como claro perdedor, las "Élite" acertaron ~40%
 # (781 picks 2023-26, deja-una-fuera + en vivo) → scripts/calibrar_elite.py
 ELITE_EV, SUPER_EV, MIN_MKT_SIDE = 0.03, 0.05, 0.45
+# Desde 2026-12-16 (scripts/calibrar_elite.py, deja-una-fuera 2023-25 + 2026 en vivo):
+#  - los «Menos» de pase del QB no son Élite: yardas de pase 42% (238 picks), yardas totales del QB, pases completos
+#    y TD de pase rondan 45-50%; el modelo los subestima en juegos que se abren;
+#  - Súper élite = Élite cuya probabilidad ya ajustada llega a SUPER_PROB. La regla anterior (≥5% de valor) acertaba
+#    igual que las Élite normales; ésta acertó 57-65% contra 52-61% del resto, mejor en las 4 temporadas.
+BLOQUEO_ELITE = {("pass_yds", "under"), ("pass_rush_yds", "under"), ("pass_cmp", "under"), ("pass_tds", "under")}
+SUPER_PROB = 0.58
+# tipo de pata para el ajuste fino de la probabilidad Élite (acarreos ~61% real, yardas de recepción ~55%)
+GRUPO_ELITE = {"rush_att": "acarreos", "qb_rush_att": "acarreos", "receptions": "recepciones", "rec_yds": "yds_rec",
+               "rush_yds": "yds_tierra", "rush_rec_yds": "yds_tierra", "qb_rush_yds": "yds_tierra"}
+
+
+def grupo_elite(stat: str | None) -> str:
+    return GRUPO_ELITE.get(stat or "", "pase")
+
+
+def elite_bloqueada(stat: str, side: str) -> bool:
+    return (stat, side) in BLOQUEO_ELITE
 GROUPS = ["pass", "passtd", "int", "qbrush", "rush", "rec", "td"]
 STAT_GROUP = {"pass_yds": "pass", "pass_att": "pass", "pass_cmp": "pass", "pass_tds": "passtd", "pass_ints": "int",
               "pass_rush_yds": "pass", "qb_rush_yds": "qbrush", "qb_rush_att": "qbrush", "rush_yds": "rush",
@@ -57,21 +75,44 @@ def elite_calib() -> dict:
     return _cache["ec"]
 
 
-def elite_prob(p_mkt_side: float | None, p_brain_side: float | None) -> float | None:
+def elite_prob(p_mkt_side: float | None, p_brain_side: float | None, stat: str | None = None) -> float | None:
     """Probabilidad mostrada de una Más/Menos Élite (scripts/calibrar_elite.py):
-    logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)). None si no hay calibración."""
+    logit(p) = logit(mercado) + delta + beta·(logit(Cinna) − logit(mercado)) + ajuste del tipo de pata.
+    None si no hay calibración."""
     aj = elite_calib().get("ajuste") or {}
     if not aj or p_mkt_side is None or p_brain_side is None:
         return None
     z = float(_logit(min(max(p_mkt_side, 0.05), 0.95)))
     g = float(_logit(min(max(p_brain_side, 0.05), 0.95))) - z
-    return float(1 / (1 + np.exp(-(z + float(aj["delta"]) + float(aj["beta"]) * g))))
+    off = float((aj.get("grupos") or {}).get(grupo_elite(stat), 0.0)) if stat else 0.0
+    return float(1 / (1 + np.exp(-(z + float(aj["delta"]) + float(aj["beta"]) * g + off))))
 
 
-def elite_side_prob(p_mkt_side: float | None, p_side: float, super_: bool, p_raw_side: float | None = None) -> float:
+def ajuste_por_record(acierto: float | None, decia: float | None, n: int, k: float = 100.0) -> float:
+    """Corrimiento en logit para que lo que se dice se parezca a lo que salió: (logit(acierto) − logit(decía)),
+    encogido por n/(n+k). 0 si no hay datos."""
+    if not n or acierto is None or decia is None:
+        return 0.0
+    a, d = min(max(acierto, 0.02), 0.98), min(max(decia, 0.02), 0.98)
+    return float((np.log(a / (1 - a)) - np.log(d / (1 - d))) * n / (n + k))
+
+
+def aplica_ajuste(p: float, delta: float) -> float:
+    if not delta:
+        return p
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return float(1 / (1 + np.exp(-(np.log(p / (1 - p)) + delta))))
+
+
+def super_prob() -> float:
+    return float(elite_calib().get("super_prob") or SUPER_PROB)
+
+
+def elite_side_prob(p_mkt_side: float | None, p_side: float, super_: bool, p_raw_side: float | None = None,
+                    stat: str | None = None) -> float:
     """Probabilidad final de una Élite. Con calibración: mercado + ajuste real (usa la prob. de Cinna SIN la isotónica,
     p_raw_side, igual que en el ajuste). Sin el archivo: la fórmula anterior (plus del récord del backtest)."""
-    p = elite_prob(p_mkt_side, p_raw_side if p_raw_side is not None else p_side)
+    p = elite_prob(p_mkt_side, p_raw_side if p_raw_side is not None else p_side, stat)
     if p is not None:
         return p
     hs = history("super" if super_ else "elite_solo") or history("elite")
@@ -167,7 +208,7 @@ def category(stat: str, side: str) -> dict | None:
         live = {}
         try:
             from . import db
-            for r in db.query("SELECT market, side, result, count(*) n FROM graded WHERE elite IN ('elite','super') "
+            for r in db.query("SELECT market, side, result, count(*) n FROM graded_unico WHERE elite IN ('elite','super') "
                               "AND result IN ('win','loss') GROUP BY market, side, result"):
                 d = live.setdefault(f"{r['market']}|{r['side']}", {"w": 0, "n": 0})
                 d["n"] += r["n"]
