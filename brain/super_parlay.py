@@ -320,7 +320,7 @@ def revisar(patas: list[dict]) -> list[dict]:
     out = []
     for l in patas:
         g = games.get(l["game_id"])
-        if not g:
+        if not g or not l.get("player_id"):
             out.append(None)
             continue
         if l["game_id"] not in ctx["roles"]:

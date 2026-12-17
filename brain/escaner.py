@@ -67,8 +67,7 @@ def leer(img: bytes) -> list[str]:
 
 
 def _jugadores() -> list[tuple[dict, set[str], str]]:
-    rows = [db.loads(r["data"], {}) for r in db.query(
-        "SELECT p.data FROM player_proj p JOIN games g USING(game_id) WHERE g.status='pre'")]
+    rows = AP.jugadores_proximos()
     out = []
     for p in rows:
         n = norm_name(p.get("name"))
@@ -150,8 +149,11 @@ def armar_patas(lineas: list[str]) -> tuple[list[dict], list[str]]:
     """Renglones del OCR → patas. Una pata empieza en el renglón donde aparece un jugador; la estadística y el
     número pueden venir en ese mismo renglón o en los siguientes (así lo muestran las casas)."""
     jug = _jugadores()
+    juegos = AP._juegos()
     patas, avisos = [], []
     cur: dict | None = None
+    pend_stat: str | None = None          # Playdoit pone el mercado ARRIBA del jugador («Yardas por tierra…» / «McCaffrey Más de 29.5»)
+    mercado: str | None = None            # etiqueta de mercado de equipo («Ganador», «Hándicap», «Total de puntos»)
 
     def cerrar():
         nonlocal cur
@@ -174,9 +176,26 @@ def armar_patas(lineas: list[str]) -> tuple[list[dict], list[str]]:
         p = _jugador_en(t, jug)
         stat = AP._stat_de(t)
         x, menos = _numero(unidecode(linea).lower(), t)
+        abierta = cur is not None and not (cur.get("stat") and cur.get("x"))
+        if p is None and not abierta:
+            pe = AP.pata_equipo(linea, juegos, mercado)
+            if pe:
+                cerrar()
+                patas.append(pe)
+                mercado = pend_stat = None
+                continue
+            if stat:
+                pend_stat, mercado = stat, None
+                continue
+            if AP.es_mercado_equipo(t) and not _MONEY.search(unidecode(linea).lower()):
+                mercado, pend_stat = linea, None
+                continue
         if p is not None and not (cur and cur["p"]["player_id"] == p["player_id"] and not (cur.get("stat") and cur.get("x"))):
             cerrar()
             cur = {"p": p}
+            if not stat and pend_stat:
+                cur["stat"] = pend_stat
+            pend_stat = mercado = None
         if cur is None:
             continue
         if stat and not cur.get("stat"):
@@ -190,7 +209,9 @@ def armar_patas(lineas: list[str]) -> tuple[list[dict], list[str]]:
 
 def texto_de(patas: list[dict]) -> str:
     """Patas en el formato que entiende Mis apuestas (para que el usuario las corrija si hace falta)."""
-    return "\n".join(f"{p['name']} {p['x']} {AP.LABEL.get(p['stat'], p['stat'])}" for p in patas)
+    juegos = AP._juegos() if any(p.get("tipo") == "equipo" for p in patas) else {}
+    return "\n".join(AP.texto_equipo(p, juegos) if p.get("tipo") == "equipo" else
+                     f"{p['name']} {p['x']} {AP.LABEL.get(p['stat'], p['stat'])}" for p in patas)
 
 
 def analizar(patas: list[dict], pago: float | None = None) -> dict:
@@ -229,8 +250,8 @@ def escanear(img: bytes) -> dict:
     monto, pago = _dinero(lineas)
     out = {"lineas": lineas, "texto": texto_de(patas), "monto": monto, "pago": pago, "avisos": avisos}
     if not patas:
-        out["error"] = ("No reconocí patas en la captura. Revisa que se vean los nombres de los jugadores y sus líneas, "
-                        "o escríbelas abajo.")
+        out["error"] = ("No reconocí patas en la captura. Revisa que se vean los nombres de los jugadores (o equipos) y sus "
+                        "líneas, o escríbelas abajo.")
         return out
     out.update(analizar(patas, pago))
     return out

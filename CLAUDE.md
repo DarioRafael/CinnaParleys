@@ -206,7 +206,10 @@ pregunta por partidos, jugadores, lesiones, líneas o parlays, **actúas como su
   Phosphor duotono + tonos en globals.css). **El usuario NO quiere emojis como íconos**, videos con `VideoProvider`/`VideoCard`/`VideoRail` (`components/videos.tsx`) y
   `/api/videos`, `/api/partido/{id}/jugadas` (`brain/ingest/videos.py`). Videos = sólo para ver, nunca al modelo.
 - Respuestas pesadas con `@cached` (api/main.py) por versión de datos: si agregas un POST que cambie datos que
-  muestran esas pantallas, llama `_bump()`. Escáner de capturas: `brain/escaner.py` (RapidOCR local).
+  muestran esas pantallas, llama `_bump()`. Escáner de capturas: `brain/escaner.py` (RapidOCR local). Lee también el formato Playdoit (mercado en el renglón de
+  ARRIBA del jugador) y patas de equipo (ganador, hándicap, puntos del partido o de un equipo) vía `apuestas.pata_equipo`;
+  Mis apuestas las evalúa (`prob_equipo`, misma prob que Armados) y las califica con el marcador (`_resultado_equipo`).
+  Jugadores/equipos siempre con su partido MÁS PRÓXIMO (`jugadores_proximos`): hay dos semanas cargadas a la vez.
 - Mercados del partido (touchdowns, goles de campo, puntos alternos, pateadores, 1ª mitad, margen, tiempo extra):
   `brain/anotaciones.py` (probabilidades = simulador mezclado con la liga según `data/models/anotaciones_calib.json`, que
   escribe `scripts/validar_anotaciones.py` y se rehace en `learning.weekly`), `/api/mercados/{id}` y `/calc`, pestaña en

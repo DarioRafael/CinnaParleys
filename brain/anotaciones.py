@@ -683,6 +683,18 @@ def _cerca(cands: list[tuple], metas: tuple) -> list[tuple]:
     return out
 
 
+def p_gana_local(g: dict, s: dict) -> float:
+    """Probabilidad de que gane el local: simulación mezclada con el mercado sin comisión (igual que el pick de ganador)."""
+    from . import db
+    mk = g.get("market") or {}
+    if isinstance(mk, str):
+        mk = json.loads(mk or "{}") or {}
+    gw = float((db.kv_get("calibration") or {}).get("game_w_ml", 0.5))
+    ph = float(s.get("p_home", 0.5)) + float(s.get("p_tie", 0)) / 2
+    cons = MK.novig(mk.get("ml_home"), mk.get("ml_away"))
+    return gw * ph + (1 - gw) * cons if cons is not None else ph
+
+
 def patas_partido(g: dict, s: dict) -> list[dict]:
     """Ganador, ventaja (hándicap alterno), puntos, puntos por equipo, touchdowns, goles de campo y 1ª mitad como
     patas de parlay, con la probabilidad calibrada de cada una y un pago estimado (o el momio real de Playdoit)."""
@@ -723,11 +735,7 @@ def patas_partido(g: dict, s: dict) -> list[dict]:
 
     marcador = f"Cinna proyecta {A} {mu[A]:.0f} - {H} {mu[H]:.0f}" if mu[H] is not None and mu[A] is not None else None
     # ---- ganador (simulación mezclada con el mercado sin comisión, igual que el pick de ganador)
-    gw = float((db.kv_get("calibration") or {}).get("game_w_ml", 0.5))
-    ph = float(s.get("p_home", 0.5)) + float(s.get("p_tie", 0)) / 2
-    cons = MK.novig(mk.get("ml_home"), mk.get("ml_away"))
-    if cons is not None:
-        ph = gw * ph + (1 - gw) * cons
+    ph = p_gana_local(g, s)
     ml_casa = casa.get("ml") or {}
     for T, opp, p, momio in ((H, A, ph, ml_casa.get("home") or mk.get("ml_home")), (A, H, 1 - ph, ml_casa.get("away") or mk.get("ml_away"))):
         if 0.35 <= p <= 0.9:
