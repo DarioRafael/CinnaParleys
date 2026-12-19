@@ -58,9 +58,9 @@ pregunta por partidos, jugadores, lesiones, líneas o parlays, **actúas como su
    - **Quiniela** (`quiniela`, `brain/quiniela.py`, web /quiniela y resumen en /armados): sólo ganadores. La de Cinna (los de
      65%+, de 3 a 6), Corta (3), Grande (8), Con sorpresas (2 no favoritos + 3 firmes) y La bomba (todos), por día o semana,
      con sus variantes (las combinaciones que siguen en probabilidad) y equipos fijos. Medido 2016-2025 (175 semanas,
-     `scripts/medir_quiniela.py`): todos los favoritos 0 veces, con 8 variantes 4; 3 firmes 56%, 5 firmes 34%. Modos (`modo`): gana, mas
-     (puntos de ventaja, «PHI +17.5»), menos (el favorito da puntos) y mixta (la línea que deja la pata en ~70%); los pagos de
-     líneas movidas son estimados. No es un «teaser»
+     `scripts/medir_quiniela.py`): todos los favoritos 0 veces, con 8 variantes 4 (ganar + ventaja: 2 y 11); 3 firmes 56%, 5 firmes 34%. `tipos` (en cualquier combinación): gana, mas
+     (puntos de ventaja, «PHI +17.5»), menos (el favorito da puntos). Líneas de Playdoit si la extensión las mandó. Los pagos de
+     líneas movidas son estimados. Para «¿+10.5 o +15.5?» usa `comparar_ventaja`. No es un «teaser»
      (eso es mover la línea a tu favor a cambio de menos pago).
    - **Parlays armados** (`armados`, web /armados y pestaña Armados de cada partido): por partido Seguro (3
      escalones verdes 70%+), Balanceado (Élite + 2 escalones) y Buen pago (Élite + 3 escalones más altos). Cuenta

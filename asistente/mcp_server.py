@@ -1082,14 +1082,14 @@ def mis_apuestas() -> dict:
 
 @server.tool()
 @_con_avisos
-def quiniela(dias: str = "", cuantos: int = 0, equipos_fijos: str = "", semana: int = 0, modo: str = "gana") -> dict:
+def quiniela(dias: str = "", cuantos: int = 0, equipos_fijos: str = "", semana: int = 0, tipos: str = "gana,mas") -> dict:
     """QUINIELA: quién gana cada partido. Trae La de Cinna (ella decide cuántos), Corta, Grande, Con sorpresas y La bomba
     (toda la semana), cada una con sus variantes (segundo, tercer resultado…) y la probabilidad de que salga completa.
     dias: "sabado,domingo,lunes" (vacío = todos). cuantos: número de partidos (0 = decide Cinna). equipos_fijos: "SF,KC"
-    o con línea "SF+3.5,KC-3.5". modo: "gana" (sólo ganador), "mas" (equipos con puntos de ventaja, «PHI +17.5»), "menos"
-    (el favorito da puntos, paga más) o "mixta" (la línea que deja cada pata en ~70%).
+    o con línea "SF+3.5,KC-3.5". tipos: qué patas se permiten, en cualquier combinación: "gana" (que gane), "mas" (con puntos
+    de ventaja, «PHI +17.5») y "menos" (el favorito da puntos, paga más).
     Di siempre la probabilidad: la bomba completa casi nunca sale (0 de 175 semanas con todos los favoritos)."""
-    sem = {k: v for k, v in (("semana", semana), ("modo", modo if modo != "gana" else None)) if v}
+    sem = {k: v for k, v in (("semana", semana), ("tipos", tipos.replace(" ", ""))) if v}
     d = _get("/api/quiniela", **sem)
     quiere = {m.group(1): m.group(2) for x in equipos_fijos.upper().split(",")
               if (m := re.match(r"^\s*([A-Z]{2,3})\s*([+-]?\d+(?:\.5)?)?\s*$", x))}
@@ -1114,6 +1114,19 @@ def quiniela(dias: str = "", cuantos: int = 0, equipos_fijos: str = "", semana: 
                      "prob": round(b["prob"], 5), "paga_aprox": b["pago"], "vale_si_paga_mas_de": b["pago_justo"]} for b in x["boletos"]],
     } for x in d["quinielas"]], "ganadores_acertados_este_anio": f"{rec.get('aciertos')}/{rec.get('partidos')}",
         "historial_10_temporadas_todos_los_favoritos": his}
+
+
+@server.tool()
+@_con_avisos
+def comparar_ventaja(equipo: str, linea: float, otra_linea: float = 0, pago: str = "", otro_pago: str = "") -> dict:
+    """¿QUÉ VENTAJA (hándicap) CONVIENE? "Playdoit da PHI +10.5 y en otra casa veo +15.5, ¿cuál?": probabilidad de cada una,
+    desde qué pago conviene la otra y cuál pondría Cinna. Pagos opcionales: "1.74", "-135" o "+150"."""
+    T = equipo.strip().upper()
+    j = next((x for x in _get("/api/quiniela").get("juegos", []) if T in (x["home"], x["away"])), None)
+    if not j:
+        return {"error": f"No encuentro un partido pendiente de {equipo} (usa la sigla: SF, KC, PHI…)."}
+    q = {"game_id": j["game_id"], "equipo": T, "linea": linea, "pago": pago, "tuya": otra_linea or "", "tu_pago": otro_pago}
+    return _get("/api/quiniela/comparar", **{k: v for k, v in q.items() if v != ""})
 
 
 @server.tool()

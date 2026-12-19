@@ -1101,15 +1101,29 @@ def armados(game_id: str | None = None, patas: int | None = None, pago: float | 
 @app.get("/api/quiniela")
 @cached(ttl=300)
 def quiniela(semana: int | None = None, dias: str | None = None, n: int | None = None, fijos: str | None = None,
-             sin: str | None = None, modo: str = "gana"):
+             sin: str | None = None, tipos: str | None = None):
     """Quién gana cada partido: La de Cinna, Corta, Grande, Con sorpresas y La bomba (toda la semana), con variantes.
-    dias=sabado,domingo · n=cuántos partidos · fijos=GAME_ID:EQUIPO[:LINEA],… · sin=GAME_ID,…
-    modo=gana | mas (con puntos de ventaja) | menos (dando puntos) | mixta (la línea que deja cada pata en ~70%)"""
+    dias=sabado,domingo · n=cuántos partidos · fijos=GAME_ID:EQUIPO[:LINEA[:PAGO]],… · sin=GAME_ID,…
+    tipos=gana,mas,menos en cualquier combinación (mas = con puntos de ventaja, menos = dando puntos)"""
     from brain import draftea as DR
     from brain import quiniela as QN
     fx = dict(x.split(":", 1) for x in (fijos or "").split(",") if ":" in x)
     return DR._no_nan(QN.build(semana, [d for d in (dias or "").split(",") if d in QN.DIAS] or None,
-                               n if n and 2 <= n <= 16 else None, fx or None, [x for x in (sin or "").split(",") if x] or None, modo))
+                               n if n and 2 <= n <= 16 else None, fx or None, [x for x in (sin or "").split(",") if x] or None, (tipos or "").split(",")))
+
+
+@app.get("/api/quiniela/comparar")
+def quiniela_comparar(game_id: str, equipo: str, linea: str = "0", pago: str | None = None, tuya: str | None = None,
+                      tu_pago: str | None = None):
+    """¿Qué ventaja conviene más? La línea actual contra la que el usuario vio en otra casa (tu_pago: 1.74, -135, +150)."""
+    from brain import quiniela as QN
+    L, T = QN.linea_valida(linea), QN.linea_valida(tuya) if tuya else None
+    if L is None or (tuya and T is None):
+        return {"error": "Escribe la línea en medios puntos: +10.5, -3, +15.5."}
+    tp = QN.momio_decimal(tu_pago) if tu_pago else None
+    if tu_pago and tp is None:
+        return {"error": "No entendí el pago. Puede ser 1.74, -135 o +150."}
+    return QN.comparar(game_id, equipo, L, QN.momio_decimal(pago) if pago else None, T, tp)
 
 
 @app.post("/api/armados/repensar")
