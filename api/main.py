@@ -269,7 +269,7 @@ def _warm() -> None:
         _WARM["ver"] = ver
         t0 = time.time()
         jobs = [(menu, {}), (week, {}), (picks, {"limit": 500}), (picks, {"tier": "segura", "limit": 60}),
-                (super_parlay, {}), (plan, {}), (performance, {}), (guiones, {"n": 8, "nivel": 0.65})]
+                (super_parlay, {}), (plan, {}), (quiniela, {}), (performance, {}), (guiones, {"n": 8, "nivel": 0.65})]
         for fn, kw in jobs:
             try:
                 fn(**kw)
@@ -1096,6 +1096,20 @@ def armados(game_id: str | None = None, patas: int | None = None, pago: float | 
              "excluir": [x.strip() for x in (excluir or "").split(",") if x.strip()],
              "incluir": [x.strip() for x in (incluir or "").split(",") if x.strip()][:3]}
     return DR._no_nan(ARM.build(game_id, prefs if any(prefs.values()) else None))
+
+
+@app.get("/api/quiniela")
+@cached(ttl=300)
+def quiniela(semana: int | None = None, dias: str | None = None, n: int | None = None, fijos: str | None = None,
+             sin: str | None = None, modo: str = "gana"):
+    """Quién gana cada partido: La de Cinna, Corta, Grande, Con sorpresas y La bomba (toda la semana), con variantes.
+    dias=sabado,domingo · n=cuántos partidos · fijos=GAME_ID:EQUIPO[:LINEA],… · sin=GAME_ID,…
+    modo=gana | mas (con puntos de ventaja) | menos (dando puntos) | mixta (la línea que deja cada pata en ~70%)"""
+    from brain import draftea as DR
+    from brain import quiniela as QN
+    fx = dict(x.split(":", 1) for x in (fijos or "").split(",") if ":" in x)
+    return DR._no_nan(QN.build(semana, [d for d in (dias or "").split(",") if d in QN.DIAS] or None,
+                               n if n and 2 <= n <= 16 else None, fx or None, [x for x in (sin or "").split(",") if x] or None, modo))
 
 
 @app.post("/api/armados/repensar")

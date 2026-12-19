@@ -11,6 +11,7 @@ Se registra en .mcp.json (Claude Code) y se ejecuta con el Python del proyecto:
 from __future__ import annotations
 
 import functools
+import re
 import os
 import subprocess
 import sys
@@ -41,6 +42,7 @@ actualizan cada hora. Responde en español, claro y directo.
   Playdoit bloqueado), dilo PRIMERO con lo que afecta.
 - `evaluar` da el "momio_minimo" de cada pata y del parlay: con eso el usuario compara en Playdoit/Caliente/Draftea.
 - Para "hazme parlays" usa `parlays_con_guion`: explica cada uno como historia ("pasa porque…, se cae si…").
+- Para "quiniela", "quién gana todos los partidos" o "una bomba de la semana": `quiniela`.
 - Para "parlays ya armados" o "qué meto en el partido X": `armados` (Seguro / Balanceado / Buen pago por partido, con
   el porqué de cada pata: cuánto le sobra a la proyección sobre su mínimo, rol, a favor, en contra y "se cae si").
 - Si el usuario manda captura o texto de los MERCADOS de su casa (escalones X+ con momio, Más/Menos), transcríbelo y
@@ -1076,6 +1078,42 @@ def mis_apuestas() -> dict:
     """Récord de las apuestas REALES del usuario: cuánto apostó y cobró, aciertos por tipo de pata (y lo que decía el
     Cinna), lo que más lo tumba, las pendientes. Úsalo cuando pregunte "¿cómo voy?" o "¿qué tal me fue?"."""
     return _no_nan(_get("/api/mis_apuestas"))
+
+
+@server.tool()
+@_con_avisos
+def quiniela(dias: str = "", cuantos: int = 0, equipos_fijos: str = "", semana: int = 0, modo: str = "gana") -> dict:
+    """QUINIELA: quién gana cada partido. Trae La de Cinna (ella decide cuántos), Corta, Grande, Con sorpresas y La bomba
+    (toda la semana), cada una con sus variantes (segundo, tercer resultado…) y la probabilidad de que salga completa.
+    dias: "sabado,domingo,lunes" (vacío = todos). cuantos: número de partidos (0 = decide Cinna). equipos_fijos: "SF,KC"
+    o con línea "SF+3.5,KC-3.5". modo: "gana" (sólo ganador), "mas" (equipos con puntos de ventaja, «PHI +17.5»), "menos"
+    (el favorito da puntos, paga más) o "mixta" (la línea que deja cada pata en ~70%).
+    Di siempre la probabilidad: la bomba completa casi nunca sale (0 de 175 semanas con todos los favoritos)."""
+    sem = {k: v for k, v in (("semana", semana), ("modo", modo if modo != "gana" else None)) if v}
+    d = _get("/api/quiniela", **sem)
+    quiere = {m.group(1): m.group(2) for x in equipos_fijos.upper().split(",")
+              if (m := re.match(r"^\s*([A-Z]{2,3})\s*([+-]?\d+(?:\.5)?)?\s*$", x))}
+    q = dict(sem)
+    if dias.strip():
+        q["dias"] = dias.lower().replace(" ", "").replace("á", "a").replace("é", "e")
+    if cuantos:
+        q["n"] = cuantos
+    fx = [f"{j['game_id']}:{t}" + (f":{float(quiere[t]):g}" if quiere[t] else "") for j in d.get("juegos", []) for t in (j["home"], j["away"]) if t in quiere]
+    if fx:
+        q["fijos"] = ",".join(fx)
+    if q != sem:
+        d = _get("/api/quiniela", **q)
+    if d.get("error"):
+        return d
+    rec, his = d.get("record") or {}, ((d.get("historial") or {}).get("tam") or {}).get("0", {})
+    return {"semana": d["semana"], "quinielas": [{
+        "nombre": x["titulo"], "que_es": x["desc"], "prob_de_que_salga_alguna_variante": round(x["prob_alguna"], 4),
+        "maximo_de_variantes_que_conviene_jugar": x["alcanza"],
+        "principal": [f"{p['texto']} contra {p['rival']} ({p['prob']:.0%})" for p in x["boletos"][0]["patas"]],
+        "boletos": [{"n": b["n"], "cambio": [f"{c['entra']} en vez de {c['sale']}" for c in b["cambios"]] or "principal",
+                     "prob": round(b["prob"], 5), "paga_aprox": b["pago"], "vale_si_paga_mas_de": b["pago_justo"]} for b in x["boletos"]],
+    } for x in d["quinielas"]], "ganadores_acertados_este_anio": f"{rec.get('aciertos')}/{rec.get('partidos')}",
+        "historial_10_temporadas_todos_los_favoritos": his}
 
 
 @server.tool()

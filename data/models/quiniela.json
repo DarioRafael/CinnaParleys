@@ -1,0 +1,173 @@
+{
+ "temporadas": "2016-2025",
+ "modos": {
+  "gana": {
+   "3": {
+    "semanas": 175,
+    "partidos": 3.0,
+    "aciertos": 2.4,
+    "completa": 98,
+    "con5": 162,
+    "con8": 174
+   },
+   "5": {
+    "semanas": 175,
+    "partidos": 5.0,
+    "aciertos": 3.9,
+    "completa": 60,
+    "con5": 114,
+    "con8": 131
+   },
+   "8": {
+    "semanas": 175,
+    "partidos": 8.0,
+    "aciertos": 5.9,
+    "completa": 23,
+    "con5": 50,
+    "con8": 59
+   },
+   "10": {
+    "semanas": 175,
+    "partidos": 10.0,
+    "aciertos": 7.2,
+    "completa": 13,
+    "con5": 22,
+    "con8": 25
+   },
+   "0": {
+    "semanas": 175,
+    "partidos": 15.1,
+    "aciertos": 10.0,
+    "completa": 0,
+    "con5": 2,
+    "con8": 4
+   }
+  },
+  "mas": {
+   "3": {
+    "semanas": 175,
+    "partidos": 3.0,
+    "aciertos": 2.1,
+    "completa": 61,
+    "con5": 149,
+    "con8": 175
+   },
+   "5": {
+    "semanas": 175,
+    "partidos": 5.0,
+    "aciertos": 3.5,
+    "completa": 29,
+    "con5": 82,
+    "con8": 107
+   },
+   "8": {
+    "semanas": 175,
+    "partidos": 8.0,
+    "aciertos": 5.7,
+    "completa": 15,
+    "con5": 28,
+    "con8": 42
+   },
+   "10": {
+    "semanas": 175,
+    "partidos": 10.0,
+    "aciertos": 7.1,
+    "completa": 9,
+    "con5": 17,
+    "con8": 24
+   },
+   "0": {
+    "semanas": 175,
+    "partidos": 15.1,
+    "aciertos": 10.6,
+    "completa": 1,
+    "con5": 6,
+    "con8": 7
+   }
+  },
+  "menos": {
+   "3": {
+    "semanas": 175,
+    "partidos": 3.0,
+    "aciertos": 1.9,
+    "completa": 46,
+    "con5": 139,
+    "con8": 175
+   },
+   "5": {
+    "semanas": 175,
+    "partidos": 5.0,
+    "aciertos": 3.1,
+    "completa": 16,
+    "con5": 56,
+    "con8": 74
+   },
+   "8": {
+    "semanas": 175,
+    "partidos": 8.0,
+    "aciertos": 5.0,
+    "completa": 4,
+    "con5": 11,
+    "con8": 19
+   },
+   "10": {
+    "semanas": 175,
+    "partidos": 10.0,
+    "aciertos": 6.2,
+    "completa": 1,
+    "con5": 4,
+    "con8": 9
+   },
+   "0": {
+    "semanas": 175,
+    "partidos": 15.1,
+    "aciertos": 8.9,
+    "completa": 0,
+    "con5": 0,
+    "con8": 1
+   }
+  },
+  "mixta": {
+   "3": {
+    "semanas": 175,
+    "partidos": 3.0,
+    "aciertos": 2.3,
+    "completa": 84,
+    "con5": 157,
+    "con8": 175
+   },
+   "5": {
+    "semanas": 175,
+    "partidos": 5.0,
+    "aciertos": 3.8,
+    "completa": 39,
+    "con5": 103,
+    "con8": 132
+   },
+   "8": {
+    "semanas": 175,
+    "partidos": 8.0,
+    "aciertos": 6.0,
+    "completa": 13,
+    "con5": 40,
+    "con8": 62
+   },
+   "10": {
+    "semanas": 175,
+    "partidos": 10.0,
+    "aciertos": 7.5,
+    "completa": 7,
+    "con5": 17,
+    "con8": 31
+   },
+   "0": {
+    "semanas": 175,
+    "partidos": 15.1,
+    "aciertos": 11.1,
+    "completa": 1,
+    "con5": 2,
+    "con8": 4
+   }
+  }
+ }
+}

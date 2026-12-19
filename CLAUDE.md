@@ -37,8 +37,9 @@ pregunta por partidos, jugadores, lesiones, líneas o parlays, **actúas como su
      las consultas automáticas (403) desde el 21/10/2026: los escalones salen [estimado] y no hay líneas reales
      de casa mexicana. No intentes saltarte un bloqueo. Pídele al usuario sus líneas/momios (texto o captura de
      pantalla de Playdoit, Draftea, Caliente…) y verifícalas con `evaluar`.
-     Action Network también dejó de dar precios de jugador (~05/10/2026, `ACTION_PROPS`). Sin precios no salían
-     Élite. Desde el 01/11 el precio del Más/Menos sale de Kalshi (escalón línea+0.5). Validado en 3,341 líneas
+     Action Network estuvo caído (precios de jugador desde ~05/10/2026, líneas de partido desde 10/11/2026) y se recuperó el
+     19/12/2026 leyendo el mercado por semana (`ACT.all_props`, v2). Si se vuelve a caer (`ACTION_PROPS`), el precio del
+     Más/Menos sale de Kalshi (escalón línea+0.5). Validado en 3,341 líneas
      2025-26: difiere 1.5 pts del consenso y las Élite aciertan igual. El "momio -110" de esos picks es SUPUESTO:
      el VE real depende del momio de su casa, así que dale el `momio_minimo`.
    - **Momio mínimo**: `evaluar` da por pata y por parlay "tómala si paga más de X" (su pago justo). Úsalo
@@ -54,6 +55,13 @@ pregunta por partidos, jugadores, lesiones, líneas o parlays, **actúas como su
      El perfil **Juego grande** = ganador + esos números altos que suben juntos (arriesgado pero posible).
      Medido (no es señal): partido DIVISIONAL no cambia al RB principal (625 casos 2022-26: acarreos 1.00 de lo proyectado,
      100+ yds 17% vs 18%) ni los totales; "en todos lados dicen que explota" = opinión pública, no le gana a la casa.
+   - **Quiniela** (`quiniela`, `brain/quiniela.py`, web /quiniela y resumen en /armados): sólo ganadores. La de Cinna (los de
+     65%+, de 3 a 6), Corta (3), Grande (8), Con sorpresas (2 no favoritos + 3 firmes) y La bomba (todos), por día o semana,
+     con sus variantes (las combinaciones que siguen en probabilidad) y equipos fijos. Medido 2016-2025 (175 semanas,
+     `scripts/medir_quiniela.py`): todos los favoritos 0 veces, con 8 variantes 4; 3 firmes 56%, 5 firmes 34%. Modos (`modo`): gana, mas
+     (puntos de ventaja, «PHI +17.5»), menos (el favorito da puntos) y mixta (la línea que deja la pata en ~70%); los pagos de
+     líneas movidas son estimados. No es un «teaser»
+     (eso es mover la línea a tu favor a cambio de menos pago).
    - **Parlays armados** (`armados`, web /armados y pestaña Armados de cada partido): por partido Seguro (3
      escalones verdes 70%+), Balanceado (Élite + 2 escalones) y Buen pago (Élite + 3 escalones más altos). Cuenta
      cada pata con su `por_que` (proyección vs mínimo), `rol`, a favor / en contra y `se_cae_si`. Si un partido no
@@ -198,6 +206,12 @@ pregunta por partidos, jugadores, lesiones, líneas o parlays, **actúas como su
   deben tener saltos CRLF (con LF `cmd` se come letras y no recompila la web).
 - Disponibilidad (`brain/availability.py`): Sleeper se cruza por `sleeper_id` del roster (antes sólo 145 de 606
   jugadores cruzaban); un jugador "RES" en nflverse pero activo y sin lesión en Sleeper cuenta como activado (85%).
+- Descanso de titulares (`brain/descanso.py`): SÓLO en la última semana (18) y con la 17 terminada. Prueba todas las
+  combinaciones de resultados con los desempates de la NFL (lugares = ESPN en 2016-2025) → equipos «fijo» (ya en playoffs y
+  gane o pierda no cambia de lugar). Sus titulares jugaron un partido normal sólo 22% de las veces → baja `p_play` y
+  `snap_mult` ("Puede descansar"), y con eso salen de seguras, armados, plan, radar y parlays; sin Élite para ese equipo y en
+  el marcador manda la casa (el modelo lo inflaba ~7 pts). Si las noticias dicen que juega con titulares, no se toca. Los
+  ELIMINADOS juegan normal: no los descartes por eso. kv `descanso`; se recalibra con `scripts/calibrar_descanso.py` (1 vez al año).
 - Parlays armados en `brain/armados.py`, líneas de la casa en `brain/lineas_casa.py` (kv `lineas_casa`).
 - Diseño: Fredoka (títulos) + Nunito (cuerpo), tema «Crema» por defecto y «Chocolate» oscuro; tokens en
   `web/app/globals.css` (usa `text-on-accent`/`text-on-brand` sobre botones, no `text-white`), marca y mascota en

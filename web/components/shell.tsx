@@ -1,7 +1,7 @@
 "use client";
 
 import { Duo, IconTile, PIcon, Tone } from "./icons";
-import { Alarm, Calculator, Cards, ChartLineUp, ChatsCircle, Crosshair, Football, FootballHelmet, Newspaper, NotePencil, Popcorn, Target, Ticket } from "@phosphor-icons/react";
+import { Alarm, Calculator, Cards, ChartLineUp, ChatsCircle, Crosshair, Football, FootballHelmet, Newspaper, NotePencil, Popcorn, Target, Ticket, Trophy } from "@phosphor-icons/react";
 import clsx from "clsx";
 import { Menu as MenuIcon, Play, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -33,6 +33,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/radar", label: "Radar", hint: "A quién apostarle y por qué", icon: Crosshair, tone: "lila" },
       { href: "/armados", label: "Armados", hint: "Parlays listos por partido", icon: Cards, tone: "rosa" },
+      { href: "/quiniela", label: "Quiniela", hint: "Quién gana: corta o la bomba", icon: Trophy, tone: "canela" },
       { href: "/parlays", label: "Parlays", hint: "Súper parlay y guiones", icon: Ticket, tone: "miel" },
       { href: "/draftea", label: "Draftea", hint: "Tus líneas, revisadas", icon: NotePencil, tone: "menta" },
       { href: "/calculadora", label: "Calculadora", hint: "Probabilidad de una línea", icon: Calculator, tone: "cielo" },
@@ -61,6 +62,7 @@ const PRECARGA: Record<string, string[]> = {
   "/videos": ["/api/videos?limit=160"],
   "/parlays": ["/api/week", "/api/parlays?mode=top_elite&casa=Draftea", "/api/super_parlay", "/api/guiones?n=8&nivel=0.65",
     "/api/plan?banca=1000&riesgo=conservador", "/api/mis_apuestas"],
+  "/quiniela": ["/api/quiniela"],
   "/draftea": ["/api/draftea/catalogo", "/api/draftea"],
   "/equipos": ["/api/teams"],
   "/rendimiento": ["/api/performance", "/api/autopsias", "/api/categorias"],
@@ -535,19 +537,24 @@ function SourceHealth() {
   const { data } = useApi<Status>("/api/status");
   const s = data?.sources;
   if (!s) return null;
-  const rows: [string, string | number | undefined][] = [
-    ["Partidos ESPN", s.espn_games], ["Lesiones", s.espn_injuries], ["Noticias", s.news],
-    ["Props DraftKings", s.props], ["Sleeper", s.sleeper],
+  const f = (data as Status & { fuentes?: { fuentes?: Record<string, { ok: boolean; ultimo_n?: number | null }> } }).fuentes?.fuentes ?? {};
+  // las de momios también cuentan: si una se cae, el punto deja de estar en verde
+  const casas: [string, string][] = [["action", "Líneas del partido (8 casas)"], ["action_props", "Líneas de jugador (8 casas)"], ["kalshi", "Kalshi"]];
+  const rows: [string, string | number | undefined, boolean][] = [
+    ...([["Partidos ESPN", s.espn_games], ["Lesiones", s.espn_injuries], ["Noticias", s.news], ["Props DraftKings", s.props],
+      ["Sleeper", s.sleeper]] as [string, string | number | undefined][])
+      .map(([k, v]): [string, string | number | undefined, boolean] => [k, v, v != null && v !== 0 && v !== "0"]),
+    ...casas.filter(([k]) => f[k]).map(([k, t]): [string, string | number | undefined, boolean] => [t, f[k].ok ? f[k].ultimo_n ?? "—" : "caída", f[k].ok]),
   ];
-  const ok = rows.filter(([, v]) => v != null && v !== 0 && v !== "0").length;
+  const ok = rows.filter(([, , bien]) => bien).length;
   return (
     <span className="group relative flex cursor-default items-center gap-1.5 text-[11px] font-bold text-mute" tabIndex={0}>
       <span className={clsx("h-2 w-2 rounded-full", ok === rows.length ? "bg-[var(--good)]" : "bg-[var(--warning)]")} />
       {ok}/{rows.length} fuentes
-      <span className="pointer-events-none absolute bottom-full right-0 z-30 mb-2 w-48 rounded-xl border border-line bg-s1 p-2.5 opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus:opacity-100">
-        {rows.map(([k, v]) => (
-          <span key={k} className="flex justify-between py-0.5 text-xs font-normal">
-            <span className="text-ink2">{k}</span><span className="tnum font-bold text-ink">{v ?? "—"}</span>
+      <span className="pointer-events-none absolute bottom-full right-0 z-30 mb-2 w-60 rounded-xl border border-line bg-s1 p-2.5 opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus:opacity-100">
+        {rows.map(([k, v, bien]) => (
+          <span key={k} className="flex justify-between gap-2 py-0.5 text-xs font-normal">
+            <span className="text-ink2">{k}</span><span className={clsx("tnum font-bold", bien ? "text-ink" : "text-critical")}>{v ?? "—"}</span>
           </span>
         ))}
       </span>

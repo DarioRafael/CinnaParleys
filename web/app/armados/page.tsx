@@ -3,6 +3,7 @@
 import { Cards } from "@phosphor-icons/react";
 import { pct, useApi } from "@/lib/api";
 import { ArmadosConBoton, ArmadosResp, JuntarPartidos, LineasCasa } from "@/components/armados";
+import { QuinielaResumen } from "@/components/quiniela";
 import { PageHeader } from "@/components/ui";
 import { ConectaTuCasa } from "@/components/enviar-cinna";
 
@@ -38,6 +39,7 @@ export default function ArmadosPage() {
           ))}
         </div>
       )}
+      <QuinielaResumen />
       <ConectaTuCasa />
       <LineasCasa />
       <JuntarPartidos />
