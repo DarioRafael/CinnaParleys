@@ -43,28 +43,51 @@ def american_to_dec(o: float | None) -> float | None:
     return 1 + (o / 100.0 if o > 0 else 100.0 / -o)
 
 
-def scoreboard(season: int, week: int) -> list[dict]:
-    d = fetch(f"{BASE}/v1/scoreboard/nfl", params={"period": "game", "bookIds": BOOK_IDS, "week": week,
-                                                    "season": season}, headers=HEADERS)
+def _tipo(stype: int) -> str:
+    return {1: "pre", 3: "post"}.get(stype, "reg")
+
+
+def _semana(week: int, stype: int) -> int:
+    return 4 if stype == 3 and week == 5 else week          # ESPN numera el Super Bowl como semana 5; aquí es la 4
+
+
+def scoreboard(season: int, week: int, stype: int = 2) -> list[dict]:
+    """Partidos de la semana con las líneas de cada casa. (v2: la v1 dejó de existir el 10/11/2026 y daba 404.)"""
+    d = fetch(f"{BASE}/v2/scoreboard/nfl", params={"bookIds": BOOK_IDS, "week": _semana(week, stype), "season": season,
+                                                   "seasonType": _tipo(stype)}, headers=HEADERS)
     out = []
     for g in (d or {}).get("games", []):
         teams = {t["id"]: TEAM_FIX.get(t["abbr"], t["abbr"]) for t in g.get("teams", [])}
-        home, away = teams.get(g.get("home_team_id")), teams.get(g.get("away_team_id"))
+        hid, aid = g.get("home_team_id"), g.get("away_team_id")
         books = {}
-        for o in g.get("odds", []) or []:
-            b = o.get("book_id")
-            if b not in BOOKS:
+        for b, periodos in (g.get("markets") or {}).items():
+            if not str(b).isdigit() or int(b) not in BOOKS:
                 continue
-            books[BOOKS[b]] = {
-                "spread_home": -o["spread_home"] if o.get("spread_home") is not None else None,  # >0 local favorito
-                "spread_home_odds": o.get("spread_home_line"), "spread_away_odds": o.get("spread_away_line"),
-                "total": o.get("total"), "over_odds": o.get("over"), "under_odds": o.get("under"),
-                "ml_home": o.get("ml_home"), "ml_away": o.get("ml_away"),
-                "home_total": o.get("home_total"), "home_over": o.get("home_over"), "home_under": o.get("home_under"),
-                "away_total": o.get("away_total"), "away_over": o.get("away_over"), "away_under": o.get("away_under"),
-            }
-        out.append({"an_id": g["id"], "home": home, "away": away, "start": g.get("start_time"),
-                    "status": g.get("status"), "books": books, "team_ids": teams})
+            m: dict = {}
+            for typ, outs in (periodos.get("event") or {}).items():
+                for o in outs:
+                    if not _pregame_full(o) or o.get("is_alt_market") or o.get("odds") is None:
+                        continue
+                    v, sd, od = o.get("value"), o.get("side"), o.get("odds")
+                    if typ == "moneyline":
+                        m[f"ml_{sd}"] = od
+                    elif typ == "spread":
+                        m[f"spread_{sd}_odds"] = od
+                        if sd == "home" and v is not None:
+                            m["spread_home"] = -float(v)                  # >0 local favorito
+                    elif typ == "total":
+                        m["total"], m[f"{sd}_odds"] = v, od
+                    elif typ == "core_bet_type_6_team_score":
+                        lado = "home" if o.get("team_id") == hid else "away" if o.get("team_id") == aid else None
+                        if lado:
+                            m[f"{lado}_total"], m[f"{lado}_{sd}"] = v, od
+            if m:
+                books[BOOKS[int(b)]] = {k: m.get(k) for k in (
+                    "spread_home", "spread_home_odds", "spread_away_odds", "total", "over_odds", "under_odds", "ml_home",
+                    "ml_away", "home_total", "home_over", "home_under", "away_total", "away_over", "away_under")}
+        out.append({"an_id": g["id"], "home": teams.get(hid), "away": teams.get(aid), "start": g.get("start_time"),
+                    "status": g.get("status"), "books": books, "team_ids": teams, "season": season, "week": week,
+                    "stype": stype})
     return out
 
 
@@ -142,15 +165,89 @@ def game_props(an_id: int, team_ids: dict, use_cache: bool = True) -> list[dict]
     return rows
 
 
-def all_props(games: list[dict], workers: int = 6) -> dict[int, list[dict]]:
-    def one(g):
+TIPOS_JUGADOR = {**{t: (st, "ou", None) for t, st in OU_TYPES.items()},
+                 "core_bet_type_62_anytime_touchdown_scorer": ("tds", "td", 0.5),
+                 "core_bet_type_67_to_score_2_or_more_touchdowns": ("tds", "td2", 1.5)}
+CACHE_LINEAS = RAW / "an_lineas.json"
+CACHE_HORAS = 3
+
+
+def _filas(d: dict, typ: str, quiero: dict[int, dict]) -> dict[int, list[dict]]:
+    """Respuesta de un mercado (todos los partidos de la semana) → {partido: filas} sólo de los partidos pedidos."""
+    stat, kind, fijo = TIPOS_JUGADOR[typ]
+    jug = {p.get("id"): p for p in d.get("players") or []}
+    grupos: dict[tuple, dict] = {}
+    for b, periodos in (d.get("markets") or {}).items():
+        if not str(b).isdigit() or int(b) not in BOOKS:
+            continue
+        for o in (periodos.get("event") or {}).get(typ) or []:
+            gid, pid = o.get("event_id"), o.get("player_id")
+            if gid not in quiero or pid is None or o.get("odds") is None or not _pregame_full(o) or o.get("is_alt_market"):
+                continue
+            if kind == "ou":
+                if o.get("value") is None or o.get("side") not in ("over", "under"):
+                    continue
+                linea, lado = float(o["value"]), o["side"]
+            else:
+                if o.get("side") in ("under", "no"):
+                    continue
+                linea, lado = fijo, "over"
+            grupos.setdefault((gid, pid, BOOKS[int(b)], linea), {})[lado] = o["odds"]
+    out: dict[int, list[dict]] = {}
+    for (gid, pid, casa, linea), lados in grupos.items():
+        p = jug.get(pid) or {}
+        out.setdefault(gid, []).append({
+            "an_player": pid, "name": p.get("full_name") or p.get("abbr"), "team": quiero[gid]["team_ids"].get(p.get("team_id")),
+            "pos": p.get("primary_position") or p.get("position"),
+            "stat": stat, "kind": kind, "line": linea, "book": casa, "over": lados.get("over"), "under": lados.get("under")})
+    return out
+
+
+def all_props(games: list[dict], workers: int = 3) -> dict[int, list[dict]]:
+    """Líneas de jugador de las 8 casas: un pedido por estadística y semana (no por partido).
+
+    Action Network vació los paquetes por partido (~05/10/2026); desde el 19/12/2026 se leen del mercado por semana.
+    Si un mercado falla se usa lo último leído (máximo 3 h) sólo para ese mercado."""
+    quiero = {g["an_id"]: g for g in games}
+    semanas = sorted({(g["season"], g["week"], g["stype"]) for g in games})
+    try:
+        viejo = json.loads(CACHE_LINEAS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        viejo = {}
+    cache: dict[str, dict] = {}
+
+    def uno(tarea):
+        (season, week, stype), typ = tarea
+        clave = f"{season}|{week}|{stype}|{typ}"
         try:
-            return g["an_id"], game_props(g["an_id"], g["team_ids"])
+            d = fetch(f"{BASE}/v2/scoreboard/nfl/markets", params={
+                "customPickTypes": typ, "bookIds": BOOK_IDS, "week": _semana(week, stype), "season": season, "seasonType": _tipo(stype)},
+                headers=HEADERS, retries=2)
+            f = _filas(d, typ, quiero) if d else None
         except Exception as e:  # noqa: BLE001
-            log.warning("props %s: %s", g["an_id"], e)
-            return g["an_id"], []
+            log.warning("líneas %s: %s", typ, e)
+            f = None
+        if f is not None:
+            cache[clave] = {"t": time.time(), "filas": {str(k): v for k, v in f.items()}}
+            return f
+        v = viejo.get(clave) or {}
+        if time.time() - v.get("t", 0) < CACHE_HORAS * 3600:
+            cache[clave] = v
+            log.info("líneas %s desde caché", typ)
+            return {int(k): x for k, x in v["filas"].items() if int(k) in quiero}
+        return {}
+
+    out: dict[int, list[dict]] = {}
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        return dict(ex.map(one, games))
+        for f in ex.map(uno, [(s, t) for s in semanas for t in TIPOS_JUGADOR]):
+            for gid, filas in f.items():
+                out.setdefault(gid, []).extend(filas)
+    if cache:
+        try:
+            CACHE_LINEAS.write_text(json.dumps(cache), encoding="utf-8")
+        except OSError:
+            pass
+    return out
 
 
 def match_players(rows: list[dict], roster: list[dict]) -> None:
@@ -162,14 +259,14 @@ def match_players(rows: list[dict], roster: list[dict]) -> None:
         idx[(n, p["team"])] = p["player_id"]
         parts = n.split(" ")
         if parts:
-            by_last.setdefault((parts[-1], p["team"]), []).append((n, p["player_id"]))
+            by_last.setdefault((parts[-1], p["team"]), []).append((n, p["player_id"], p.get("position")))
     # nombre único en toda la liga → sirve aunque el equipo no coincida (traspasos)
     name_only: dict[str, set] = {}
     for p in roster:
         name_only.setdefault(norm_name(p["name"]), set()).add(p["player_id"])
     memo: dict[tuple, str | None] = {}
     for r in rows:
-        key = (r.get("name"), r.get("team"))
+        key = (r.get("name"), r.get("team"), r.get("pos"))
         if key in memo:
             r["player_id"] = memo[key]
             continue
@@ -177,12 +274,11 @@ def match_players(rows: list[dict], roster: list[dict]) -> None:
         pid = idx.get((n, r.get("team")))
         if not pid and n:
             cands = by_last.get((n.split(" ")[-1], r.get("team")), [])
-            if len(cands) == 1:
-                pid = cands[0][1]
-            elif cands:
-                first = n.split(" ")[0][:1]
-                c2 = [c for c in cands if c[0].startswith(first)]
-                pid = c2[0][1] if len(c2) == 1 else None
+            # mismo apellido NO basta: «Jawhar Jordan» (RB) caía en Brevin Jordan (TE) y «Nolan Smith» en DeVonta Smith.
+            # Se exige la misma inicial y, si la casa dice la posición, que sea la misma
+            pos = {"FB": "RB", "HB": "RB"}.get(r.get("pos"), r.get("pos"))
+            c2 = [c for c in cands if c[0][:1] == n[:1] and (not pos or not c[2] or {"FB": "RB"}.get(c[2], c[2]) == pos)]
+            pid = c2[0][1] if len(c2) == 1 else None
         if not pid and n and len(name_only.get(n, ())) == 1:
             pid = next(iter(name_only[n]))
         memo[key] = pid

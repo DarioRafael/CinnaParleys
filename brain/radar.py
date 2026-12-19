@@ -291,6 +291,9 @@ def build() -> dict:
     weeks = sorted({int(p["game_id"][5:7]) for p in rows})
     wk = weeks[0]
     rows = [p for p in rows if int(p["game_id"][5:7]) == wk]
+    # equipos que ya no se juegan nada (última semana): los suplentes pueden jugar mucho más de lo normal → sin señales
+    desc = {t for t, v in (db.kv_get("descanso") or {}).items() if v.get("veredicto") != "juegan"}
+    rows = [p for p in rows if p.get("team") not in desc]
     now = now_utc()
     flags = _news_flags({p["player_id"] for p in rows}, now - timedelta(days=NEWS_DAYS))
     t_activa = tocado_activa()

@@ -195,9 +195,12 @@ def loads(s: str | None, default=None):
         return default
 
 
-def upsert(table: Table, rows: Iterable[dict], keys: list[str] | None = None) -> int:
+def upsert(table: Table, rows: Iterable[dict], keys: list[str] | None = None, antes: str | None = None) -> int:
+    """`antes`: SQL que corre en la MISMA transacción (p. ej. borrar lo viejo), para que nadie lea la tabla vacía."""
     rows = list(rows)
     if not rows:
+        if antes:
+            execute(antes)
         return 0
     eng = engine()
     keys = keys or [c.name for c in table.primary_key.columns]
@@ -209,6 +212,8 @@ def upsert(table: Table, rows: Iterable[dict], keys: list[str] | None = None) ->
     cols = {c.name for c in table.columns}
     n = 0
     with eng.begin() as conn:
+        if antes:
+            conn.execute(text(antes))
         for i in range(0, len(rows), 500):
             chunk = [{k: v for k, v in r.items() if k in cols} for r in rows[i:i + 500]]
             stmt = insert(table).values(chunk)

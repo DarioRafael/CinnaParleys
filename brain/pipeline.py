@@ -21,6 +21,7 @@ from . import availability as AV
 from . import market as MK
 from . import meta as ME
 from . import db
+from . import descanso as DES
 from . import fuentes as FU
 from . import picks as PK
 from .config import FEAT, MODELS, N_SIMS, BREAKEVEN_110
@@ -282,7 +283,7 @@ def _refresh_core() -> dict:
     an_games = []
     for w in weeks:
         try:
-            an_games += ACT.scoreboard(season, w)
+            an_games += ACT.scoreboard(season, w, stype)
         except Exception as e:  # noqa: BLE001
             log.warning("action scoreboard: %s", e)
     FU.registrar("action", len(an_games))
@@ -488,6 +489,24 @@ def _refresh_core() -> dict:
                     {"src": "Mercado (8 casas)", "tier": 1, "text": f"Las casas no definen al titular entre {' y '.join(names_)}",
                      "p": 0.6, "applied": True}]
 
+    descansan: dict = {}
+    try:        # última semana: los equipos que ya no se juegan nada descansan titulares (validado 2016-2025)
+        if stype == 2 and min(g["week"] for g in upcoming) == DES.ultima_semana(season):
+            finales = {r["game_id"]: (r["home_score"], r["away_score"]) for r in db.query(
+                "SELECT game_id, home_score, away_score FROM games WHERE season=:s AND status='post'", s=season)}
+            finales.update({g["game_id"]: (g["home_score"], g["away_score"]) for g in games if g["status"] == "post"})
+            con_linea = {}
+            for (gid_, pid_, st_), mm in mindex.items():
+                ko_ = parse_dt(kickoffs.get(team_of.get(pid_)) or "")
+                if mm["ou"] and ko_:
+                    con_linea[pid_] = (ko_ - now).total_seconds() / 3600
+            rol_ = DES.roles(pd.read_parquet(FEAT / "player_realized.parquet"), season)
+            descansan = DES.aplicar(avail, starters, DES.calcular(sched, finales, season), rol_, con_linea, recent_news)
+            log.info("equipos que ya no se juegan nada: %s", {t: len(v["jugadores"]) for t, v in descansan.items()})
+    except Exception as e:  # noqa: BLE001
+        log.warning("descanso de titulares: %s", e)
+    db.kv_set("descanso", descansan)
+
     _step("Contexto de partidos")
     game_rows = {g["game_id"]: g for g in upcoming}
     tg = _patch_team_games(tg, game_rows, starters, qb_current)
@@ -555,6 +574,7 @@ def _refresh_core() -> dict:
         log.info("absorción IA: %s jugadores", RD.guardar_absorcion(feats, season))
     except Exception as e:  # noqa: BLE001
         log.warning("absorción IA: %s", e)
+    notes["descansan"] = {t: v["texto"] for t, v in descansan.items() if v["veredicto"] != "juegan"}
     _, dist = PR.load()
     ranks = _defense_ranks(frows)
     experts = {}
@@ -614,6 +634,8 @@ def _refresh_core() -> dict:
             nse = float(rh["pre_n_season"].iloc[0])
             fh = GM.blend_points(mh, imp_h, nse, blend)
             fa = GM.blend_points(ma, imp_a, nse, blend)
+            if imp_h is not None and (g["home"] in descansan or g["away"] in descansan):
+                fh, fa = imp_h, imp_a       # puede jugar con suplentes: el modelo lo infla ~7 pts; manda la casa (2019-2025)
             # CB titulares fuera: el mercado no los descuenta completos (probado 2016-2026) → puntos al rival
             ur_ = {g["home"]: unit_rep.get((g["week"], g["home"])), g["away"]: unit_rep.get((g["week"], g["away"]))}
             adj_h, adj_a, unotes = UN.game_adjust(ur_, g["home"], g["away"]) if unit_rep else (0.0, 0.0, [])
@@ -640,6 +662,12 @@ def _refresh_core() -> dict:
                                   "ajuste": {"home": adj_h, "away": adj_a}}
             summ_g["starters"] = {"home": starters.get(g["home"]), "away": starters.get(g["away"])}
             summ_g["factors"] = _game_factors(g, rh.iloc[0], ra.iloc[0], team_ranks, starters)
+            for t_ in (g["home"], g["away"]):
+                if t_ in descansan:
+                    v_ = descansan[t_]
+                    summ_g["factors"].insert(0, {"team": t_, "weight": 20, "text": v_["texto"] + (
+                        f". Según las noticias, sí juega con titulares: {v_['noticia']}" if v_["veredicto"] == "juegan" else
+                        "; puede descansar titulares" + (f" ({v_['noticia']})" if v_["noticia"] else ""))})
             for n_ in unotes:
                 if "pts a" in n_:
                     summ_g["factors"].append({"team": n_.rsplit("pts a ", 1)[-1], "weight": 9, "text": n_})
@@ -697,19 +725,19 @@ def _refresh_core() -> dict:
                  for r in db.query("SELECT game_id, player_id, data FROM player_proj")}
     changes += _player_changes(prev_proj, proj_rows, avail)
     active_games = list(game_rows)
+    borra = {}                              # lo viejo se borra en la misma transacción que entra lo nuevo
     if active_games:
         ids = ",".join(f"'{x}'" for x in active_games)
-        db.execute(f"DELETE FROM player_proj WHERE game_id IN ({ids})")
-        db.execute(f"DELETE FROM picks WHERE game_id IN ({ids})")
+        borra = {t: f"DELETE FROM {t} WHERE game_id IN ({ids})" for t in ("player_proj", "picks")}
     db.upsert(db.player_proj, [{"game_id": p["game_id"], "player_id": p["player_id"], "run_at": run_at,
                                 "team": p["team"], "position": p["position"], "name": p["name"],
-                                "data": db.dumps(p)} for p in proj_rows])
+                                "data": db.dumps(p)} for p in proj_rows], antes=borra.get("player_proj"))
     tiered = [p for p in pick_rows if p.get("tier")]
     db.upsert(db.picks, [{"pick_id": p["pick_id"], "run_at": run_at, "game_id": p["game_id"],
                           "player_id": p.get("player_id") or "", "market": p["market"], "side": p["side"],
                           "line": p.get("line"), "prob": p["prob"], "edge": p.get("edge"), "tier": p["tier"],
                           "confidence": p["confidence"], "data": db.dumps(p)} for p in pick_rows
-                         if p.get("tier") or (p.get("prob") or 0) >= 0.1])
+                         if p.get("tier") or (p.get("prob") or 0) >= 0.1], antes=borra.get("picks"))
     # bitácora para aprender: todas las evaluaciones antes del kickoff
     pl_rows = []
     for p in pick_rows:
@@ -927,7 +955,7 @@ def _future_rows(upcoming: list[dict], roster: pd.DataFrame, avail: dict, starte
         for team, opp in ((g["home"], g["away"]), (g["away"], g["home"])):
             for r in roster[roster["team"] == team].itertuples():
                 a = avail.get(r.gsis_id, {})
-                pp = a.get("p_play", 1.0) * p_off.get(r.gsis_id, 1.0)
+                pp = a.get("p_normal", a.get("p_play", 1.0)) * p_off.get(r.gsis_id, 1.0)
                 if r.status == "RES" and not a.get("activado"):
                     pp = 0.0
                 rows.append({"player_id": r.gsis_id, "name": r.full_name, "position": r.position,
@@ -1438,6 +1466,10 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                         # «Menos» de pase del QB: en 4 temporadas las «Élite» así acertaron ~45% → no son Élite
                         if ou_meta.get("elite") and ME.elite_bloqueada(stat, side):
                             ou_meta.update({"elite": False, "super": False, "bloqueada": True})
+                        # equipo que ya no se juega nada: ni titulares ni suplentes tienen su papel normal → sin Élite
+                        desc_ = ((notes or {}).get("descansan") or {}).get(r["team"])
+                        if ou_meta.get("elite") and desc_:
+                            ou_meta.update({"elite": False, "super": False, "descanso": desc_})
                         # Súper élite: la probabilidad ya ajustada llega a 58% (acertó más que las Élite en 4 temporadas)
                         if ou_meta.get("elite"):
                             pe_ = ME.elite_prob(pm_side_, p_cons_over if side == "over" else 1 - p_cons_over, stat)
@@ -1528,6 +1560,8 @@ def _player_outputs(frows, preds, dist, avail, mindex, game_rows, ranks, calib, 
                 elif kind == "ou" and ou_meta.get("bloqueada"):
                     facts.insert(0, "No es Élite aunque Cinna y el meta-modelo coinciden: los «Menos» de pase del QB "
                                     "acertaron ~45% en 4 temporadas (el modelo no ve venir los partidos que se abren)")
+                elif kind == "ou" and ou_meta.get("descanso"):
+                    facts.insert(0, f"No es Élite: {ou_meta['descanso']}, así que puede repartir el juego distinto")
                 elif kind == "ou" and ou_meta.get("mercado_en_contra"):
                     q_ = ME.elite_calib().get("quitadas_mercado_en_contra") or {}
                     facts.insert(0, f"No es Élite aunque Cinna y el meta-modelo coinciden: {ou_meta['mercado_en_contra']}"

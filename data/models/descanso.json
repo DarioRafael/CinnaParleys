@@ -1,0 +1,87 @@
+{
+ "roles": {
+  "titular": {
+   "p_juega": 0.6,
+   "volumen": 0.64,
+   "n": 90,
+   "no_jugo": 0.478,
+   "completo": 0.222,
+   "completo_normal": 0.898
+  },
+  "rotacion": {
+   "p_juega": 0.745,
+   "volumen": 0.874,
+   "n": 56,
+   "no_jugo": 0.357,
+   "completo": 0.5,
+   "completo_normal": 0.806
+  }
+ },
+ "temporadas": [
+  2016,
+  2025
+ ],
+ "equipos": {
+  "2016": [
+   "DAL",
+   "HOU",
+   "NYG",
+   "PIT"
+  ],
+  "2017": [
+   "JAX",
+   "KC",
+   "PHI"
+  ],
+  "2018": [
+   "DAL",
+   "NO"
+  ],
+  "2019": [
+   "BAL",
+   "BUF",
+   "MIN"
+  ],
+  "2020": [
+   "KC"
+  ],
+  "2021": [
+   "GB"
+  ],
+  "2022": [
+   "NYG",
+   "TB"
+  ],
+  "2023": [
+   "BAL",
+   "CLE",
+   "KC",
+   "SF"
+  ],
+  "2024": [
+   "BUF",
+   "HOU",
+   "KC",
+   "PHI"
+  ],
+  "2025": [
+   "GB"
+  ]
+ },
+ "validacion": {
+  "n": 146,
+  "error_volumen": [
+   9.51,
+   5.49
+  ],
+  "brier_completo": [
+   0.52,
+   0.222
+  ],
+  "temporadas_mejor": [
+   10,
+   8,
+   10
+  ]
+ }
+}
